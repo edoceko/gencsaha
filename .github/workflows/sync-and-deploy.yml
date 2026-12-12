@@ -38,7 +38,6 @@ jobs:
           npm run build
 
       - name: Deploy to Firebase Hosting (Spark Free Plan)
-        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
