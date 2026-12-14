@@ -51,7 +51,7 @@ export function getLiveApiUrl(): string {
  */
 export function buildActiveWeeksQuery(snapshot: DatasetSnapshot): string {
   const now = Date.now();
-  const pastWindowMs = 21 * 24 * 60 * 60 * 1000;
+  const pastWindowMs = 90 * 24 * 60 * 60 * 1000;
   const futureWindowMs = 48 * 60 * 60 * 1000;
   const pairs: string[] = [];
 
@@ -64,31 +64,73 @@ export function buildActiveWeeksQuery(snapshot: DatasetSnapshot): string {
     );
     if (groupMatches.length === 0) continue;
 
-    const priorityWeeks = new Set<number>();
+    const maxCompletedWeek = groupMatches.reduce(
+      (max, m) =>
+        m.status === "COMPLETED" || m.status === "WALKOVER"
+          ? Math.max(max, m.week as number)
+          : max,
+      0
+    );
+
+    const kskPriorityWeeks = new Set<number>();
+    const otherPriorityWeeks = new Set<number>();
+
     for (const m of groupMatches) {
-      if (m.status !== "SCHEDULED" || !m.week) continue;
-      if (m.scheduled_at) {
+      if (
+        (m.status !== "SCHEDULED" && m.status !== "POSTPONED") ||
+        !m.week
+      ) {
+        continue;
+      }
+
+      let isRelevant = m.status === "POSTPONED";
+      if (!isRelevant && m.scheduled_at) {
         const ts = Date.parse(m.scheduled_at);
         if (
           !Number.isNaN(ts) &&
           ts >= now - pastWindowMs &&
           ts <= now + futureWindowMs
         ) {
-          priorityWeeks.add(m.week);
+          isRelevant = true;
+        }
+      } else if (
+        !isRelevant &&
+        !m.scheduled_at &&
+        maxCompletedWeek > 0 &&
+        m.week <= maxCompletedWeek + 1
+      ) {
+        isRelevant = true;
+      }
+
+      if (isRelevant) {
+        if (m.is_kasimpasa_match) {
+          kskPriorityWeeks.add(m.week);
+        } else {
+          otherPriorityWeeks.add(m.week);
         }
       }
     }
 
-    let selected = Array.from(priorityWeeks).sort((a, b) => a - b).slice(0, 2);
+    const ordered = [
+      ...Array.from(kskPriorityWeeks).sort((a, b) => a - b),
+      ...Array.from(otherPriorityWeeks)
+        .filter((w) => !kskPriorityWeeks.has(w))
+        .sort((a, b) => a - b),
+    ];
+    let selected = ordered.slice(0, 2);
 
     if (selected.length === 0) {
-      // Fallback: earliest upcoming scheduled week or latest completed week
-      const scheduledWeeks = groupMatches
-        .filter((m) => m.status === "SCHEDULED" && typeof m.week === "number")
+      // Fallback: earliest upcoming scheduled/postponed week or latest week
+      const openWeeks = groupMatches
+        .filter(
+          (m) =>
+            (m.status === "SCHEDULED" || m.status === "POSTPONED") &&
+            typeof m.week === "number"
+        )
         .map((m) => m.week as number)
         .sort((a, b) => a - b);
-      if (scheduledWeeks.length > 0) {
-        selected = [scheduledWeeks[0]];
+      if (openWeeks.length > 0) {
+        selected = [openWeeks[0]];
       } else {
         const maxWeek = Math.max(
           ...groupMatches.map((m) => (m.week as number) || 1)
@@ -197,16 +239,18 @@ export function mergeLivePatchIntoSnapshot(
     const p = matchPatches[tffId];
     if (!p) return m;
 
-    // Never downgrade a COMPLETED match back to SCHEDULED
+    // Never downgrade a COMPLETED/WALKOVER match back to SCHEDULED
+    const isAlreadyFinal =
+      m.status === "COMPLETED" || m.status === "WALKOVER";
     const nextStatus =
-      m.status === "COMPLETED" && p.status === "SCHEDULED"
-        ? m.status
-        : p.status;
-    const nextHome =
-      nextStatus === "COMPLETED" ? p.home_goals : m.home_goals;
-    const nextAway =
-      nextStatus === "COMPLETED" ? p.away_goals : m.away_goals;
-    const nextScheduledAt = m.scheduled_at || p.scheduled_at;
+      isAlreadyFinal && p.status === "SCHEDULED" ? m.status : p.status;
+    const hasLiveScore =
+      (nextStatus === "COMPLETED" || nextStatus === "WALKOVER") &&
+      p.home_goals !== null &&
+      p.away_goals !== null;
+    const nextHome = hasLiveScore ? p.home_goals : m.home_goals;
+    const nextAway = hasLiveScore ? p.away_goals : m.away_goals;
+    const nextScheduledAt = p.scheduled_at || m.scheduled_at;
 
     if (
       nextStatus === m.status &&

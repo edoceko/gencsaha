@@ -786,7 +786,7 @@ def build_snapshot(season: str, max_workers: int = 10) -> dict[str, Any]:
             detail = fetch_match_details(m["tff_match_id"])
             if detail["venue_name"]:
                 m["venue_name"] = detail["venue_name"]
-            if detail["scheduled_at"] and not m["scheduled_at"]:
+            if detail["scheduled_at"]:
                 m["scheduled_at"] = detail["scheduled_at"]
             has_events = bool(
                 detail["referees"]
@@ -907,6 +907,32 @@ def main() -> int:
 
     t0 = time.time()
     snapshot = build_snapshot(season=args.season, max_workers=args.workers)
+    stats = snapshot["stats"]
+
+    # Guardrail: never overwrite snapshot.json with partial/empty data if TFF failed
+    min_groups = len(LEAGUE_CONFIGS)
+    missing_standings = [
+        g["id"]
+        for g in snapshot["groups"]
+        if not snapshot["standings_by_group"].get(g["id"])
+    ]
+    if (
+        stats["total_groups"] < min_groups
+        or stats["kasimpasa_matches"] < 60
+        or stats["total_matches"] < 500
+        or missing_standings
+    ):
+        print(
+            f"[ABORT] Snapshot sanity check failed: "
+            f"groups={stats['total_groups']}/{min_groups}, "
+            f"matches={stats['total_matches']}, "
+            f"kasimpasa={stats['kasimpasa_matches']}, "
+            f"missing_standings={missing_standings}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 1
+
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(
@@ -914,7 +940,6 @@ def main() -> int:
         encoding="utf-8",
     )
     elapsed = time.time() - t0
-    stats = snapshot["stats"]
     size_kb = out_path.stat().st_size / 1024
     print(
         f"DONE in {elapsed:.1f}s -> {out_path} ({size_kb:.0f} KB) "

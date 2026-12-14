@@ -97,11 +97,34 @@ function persistFavorites(keys: string[]): void {
   }
 }
 
-function loadNotificationsRead(snapshotGeneratedAt?: string): boolean {
+function getNotificationsFingerprint(snapshot: DatasetSnapshot | null): string {
+  if (!snapshot) return "";
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const minTs = startOfToday.getTime();
+  return snapshot.matches
+    .filter((m) => {
+      if (m.status !== "SCHEDULED" || !m.scheduled_at || !m.is_kasimpasa_match) {
+        return false;
+      }
+      const ts = Date.parse(m.scheduled_at);
+      return !Number.isNaN(ts) && ts >= minTs;
+    })
+    .sort(
+      (a, b) =>
+        Date.parse(a.scheduled_at as string) -
+        Date.parse(b.scheduled_at as string)
+    )
+    .slice(0, 6)
+    .map((m) => `${m.id}@${m.scheduled_at}`)
+    .join("|");
+}
+
+function loadNotificationsRead(fingerprint?: string): boolean {
   try {
     const saved = localStorage.getItem(NOTIFICATIONS_READ_KEY);
     if (!saved) return false;
-    return snapshotGeneratedAt ? saved === snapshotGeneratedAt : true;
+    return fingerprint ? saved === fingerprint : true;
   } catch {
     return false;
   }
@@ -224,7 +247,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         persistFavorites(favoriteKeys);
       }
 
-      const notificationsRead = loadNotificationsRead(snapshot.generated_at);
+      const notificationsRead = loadNotificationsRead(
+        getNotificationsFingerprint(snapshot)
+      );
 
       set({
         snapshot,
@@ -260,9 +285,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   markNotificationsRead: () => {
-    const gen = get().snapshot?.generated_at ?? "read";
+    const fp = getNotificationsFingerprint(get().snapshot) || "read";
     try {
-      localStorage.setItem(NOTIFICATIONS_READ_KEY, gen);
+      localStorage.setItem(NOTIFICATIONS_READ_KEY, fp);
     } catch {
       // Ignore storage errors
     }
