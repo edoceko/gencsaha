@@ -1,280 +1,436 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import {
+  Award,
+  BellRing,
   Calendar,
   ChevronRight,
   Flame,
-  ShieldCheck,
+  Newspaper,
+  Sparkles,
   Trophy,
+  Users,
 } from "lucide-react";
-import { formatMatchDateTime } from "../lib/selectors";
+import {
+  formatFriendlyGroupTitle,
+  formatMatchDateTime,
+} from "../lib/selectors";
+import { buildNewsSharePayload } from "../lib/share";
+import { resolveTeamLogo } from "../lib/teamLogos";
 import { useAppStore } from "../store/useAppStore";
-import type { DatasetSnapshot, Match } from "../types/gencsaha";
-import { FormGuideBadge } from "./FormGuideBadge";
-import { TeamCrest } from "./TeamCrest";
+import {
+  APP_ICON_LOGO,
+  KASIMPASA_CREST,
+  type DatasetSnapshot,
+} from "../types/gencsaha";
+import { ShareTriggerButton } from "./ShareTriggerButton";
 
 interface HomeFeedViewProps {
   snapshot: DatasetSnapshot;
-  onSelectMatch: (match: Match) => void;
 }
 
-export function HomeFeedView({ snapshot, onSelectMatch }: HomeFeedViewProps) {
+type NewsCategory =
+  | "ALL"
+  | "NATIONAL_TEAM"
+  | "TRANSFER"
+  | "BULLETIN"
+  | "TOURNAMENT";
+
+interface YouthNewsItem {
+  id: string;
+  category: Exclude<NewsCategory, "ALL">;
+  categoryLabel: string;
+  ageGroupTag: string;
+  title: string;
+  summary: string;
+  fullText: string;
+  publishedAt: string;
+  relatedClubKeywords: string[];
+}
+
+const YOUTH_NEWS_ITEMS: YouthNewsItem[] = [
+  {
+    id: "ksk-kemerburgaz-bulten",
+    category: "BULLETIN",
+    categoryLabel: "Kulüp Bülteni",
+    ageGroupTag: "U13 – U19 Altyapı",
+    title: "Kasımpaşa SK Altyapı Haftalık TFF Maç Programı Güncellendi",
+    summary:
+      "Kemerburgaz Tesisleri ve deplasmanda oynanacak U13, U14, U15, U16, U17 Gelişim Ligi ile U19 PAF Ligi karşılaşmaları TFF verileriyle senkronize edildi.",
+    fullText:
+      "Kasımpaşa Spor Kulübü Futbol Akademisi'nin U13'ten U19 PAF Ligi'ne kadar tüm yaş kategorilerindeki resmi fikstürleri, puan durumları ve saha bilgileri Türkiye Futbol Federasyonu (tff.org) üzerinden güncel olarak aktarılıyor. Kemerburgaz Tesisleri'nde (Mimar Sinan Mah. Bahçeköy Cad. Çatal Çiftlik Sok. No:26 Kemerburgaz / Eyüp / İstanbul) oynanan iç saha maçlarına harita bağlantılarıyla tek dokunuşta ulaşabilirsiniz.",
+    publishedAt: "Güncel",
+    relatedClubKeywords: ["Kasımpaşa"],
+  },
+  {
+    id: "ksk-u17-u19-milli-davet",
+    category: "NATIONAL_TEAM",
+    categoryLabel: "Milli Takım",
+    ageGroupTag: "U17 & U19 PAF",
+    title: "U17 ve U19 Genç Milli Takım Gelişim Kampı Süreci",
+    summary:
+      "TFF U19 PAF Ligi ve U17 Gelişim Ligi 1. Grup'ta öne çıkan Kasımpaşa SK altyapı oyuncuları genç milli takım gözlem listesinde yakından takip ediliyor.",
+    fullText:
+      "UEFA U17 ve U19 Avrupa Şampiyonası hazırlıkları kapsamında TFF Genç Milli Takım antrenörleri, İstanbul Süper Lig kulüplerinin yer aldığı 1. Grup ve PAF Ligi müsabakalarını düzenli olarak izliyor. Kasımpaşa A.Ş. akademi kadroları yüksek tempolu oyun yapısıyla dikkat çekiyor.",
+    publishedAt: "TFF Bülteni",
+    relatedClubKeywords: ["Kasımpaşa"],
+  },
+  {
+    id: "ksk-akademi-gelisim",
+    category: "TRANSFER",
+    categoryLabel: "Akademi & Kadro",
+    ageGroupTag: "U14 & U15 Gelişim",
+    title: "Kemerburgaz Futbol Akademisi U14 ve U15 Gelişim Programı",
+    summary:
+      "Kasımpaşa SK altyapı koordinatörlüğü, U13–U15 yaş gruplarında teknik gelişim ve bireysel oyuncu takip programlarını sezon boyunca sürdürüyor.",
+    fullText:
+      "Kemerburgaz Tesisleri'nde yürütülen akademi yapılanmasında U13, U14 ve U15 takımlarının resmi TFF Gelişim Ligi maç yükleri ve performans metrikleri düzenli olarak izlenerek üst yaş kategorilerine geçiş süreci planlanıyor.",
+    publishedAt: "Akademi",
+    relatedClubKeywords: ["Kasımpaşa"],
+  },
+  {
+    id: "ksk-finaller-statu",
+    category: "TOURNAMENT",
+    categoryLabel: "Turnuva & Statü",
+    ageGroupTag: "1. Grup & Finaller",
+    title: "TFF Gelişim Ligleri 1. Grup ve Türkiye Finalleri Katılım Statüsü",
+    summary:
+      "Kasımpaşa A.Ş.'nin mücadele ettiği 1. Grup'ta sezonu üst sıralarda tamamlayan takımlar Türkiye Finalleri Play-Off etabına yükselecek.",
+    fullText:
+      "2026-2027 TFF Gelişim Ligleri statüsüne göre gruplarında ilk sıraları alan akademi takımları tek maç eleme usulüyle oynanacak Son 16 ve Türkiye Finalleri etabına katılma hakkı kazanıyor. U19 PAF Ligi şampiyonu ise UEFA Gençlik Ligi bileti alıyor.",
+    publishedAt: "Sezon Statüsü",
+    relatedClubKeywords: ["Kasımpaşa"],
+  },
+];
+
+const CATEGORY_FILTERS: Array<{ id: NewsCategory; label: string }> = [
+  { id: "ALL", label: "Tümü" },
+  { id: "BULLETIN", label: "Bülten" },
+  { id: "NATIONAL_TEAM", label: "Milli Takım" },
+  { id: "TRANSFER", label: "Akademi" },
+  { id: "TOURNAMENT", label: "Statü" },
+];
+
+export function HomeFeedView({ snapshot }: HomeFeedViewProps) {
+  const [activeCategory, setActiveCategory] = useState<NewsCategory>("ALL");
+  const [expandedNewsId, setExpandedNewsId] = useState<string | null>(null);
   const openTeamDetail = useAppStore((s) => s.openTeamDetail);
   const setBottomTab = useAppStore((s) => s.setBottomTab);
+  const openShare = useAppStore((s) => s.openShare);
 
-  // Kasımpaşa summary across all youth categories (U19 -> U13)
+  const visibleNews = useMemo(() => {
+    if (activeCategory === "ALL") return YOUTH_NEWS_ITEMS;
+    return YOUTH_NEWS_ITEMS.filter((n) => n.category === activeCategory);
+  }, [activeCategory]);
+
+  // Kasımpaşa SK live standings summary across U19, U17, U16, U15, U14, U13
   const kasimpasaSummary = useMemo(() => {
-    return snapshot.groups
-      .map((group) => {
-        const rows = snapshot.standings_by_group[group.id] ?? [];
-        const kp = rows.find((r) => r.is_kasimpasa);
-        if (!kp) return null;
-        return { group, row: kp };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null)
-      .sort((a, b) => a.group.sort_order - b.group.sort_order);
+    const items: Array<{
+      teamId: string;
+      teamName: string;
+      groupId: string;
+      groupLabel: string;
+      rank: number;
+      played: number;
+      won: number;
+      drawn: number;
+      lost: number;
+      points: number;
+    }> = [];
+
+    const orderedGroups = [...snapshot.groups].sort(
+      (a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99)
+    );
+
+    for (const group of orderedGroups) {
+      const rows = snapshot.standings_by_group[group.id] ?? [];
+      const ksk = rows.find((r) =>
+        r.team_name.toLocaleLowerCase("tr").includes("kasımpaşa")
+      );
+      if (ksk) {
+        items.push({
+          teamId: ksk.team_id,
+          teamName: ksk.team_name,
+          groupId: group.id,
+          groupLabel: formatFriendlyGroupTitle(
+            group.category_name,
+            group.group_name
+          ),
+          rank: ksk.rank,
+          played: ksk.played,
+          won: ksk.won,
+          drawn: ksk.drawn,
+          lost: ksk.lost,
+          points: ksk.points,
+        });
+      }
+    }
+    return items;
   }, [snapshot]);
 
-  const upcomingMatches = useMemo(() => {
-    const nowTs = Date.now() - 2 * 60 * 60 * 1000;
-    return snapshot.matches
-      .filter(
-        (m) =>
-          m.is_kasimpasa_match &&
-          m.status === "SCHEDULED" &&
-          (!m.scheduled_at || Date.parse(m.scheduled_at) >= nowTs)
-      )
-      .sort((a, b) => {
-        const ta = a.scheduled_at ? Date.parse(a.scheduled_at) : Number.MAX_SAFE_INTEGER;
-        const tb = b.scheduled_at ? Date.parse(b.scheduled_at) : Number.MAX_SAFE_INTEGER;
-        return ta - tb;
-      })
-      .slice(0, 6);
-  }, [snapshot]);
-
-  const recentResults = useMemo(() => {
-    return snapshot.matches
-      .filter(
-        (m) =>
-          m.is_kasimpasa_match &&
-          m.status === "COMPLETED" &&
-          m.home_goals !== null
-      )
-      .sort((a, b) => {
-        const ta = a.scheduled_at ? Date.parse(a.scheduled_at) : b.week;
-        const tb = b.scheduled_at ? Date.parse(b.scheduled_at) : a.week;
-        return tb - ta;
-      })
-      .slice(0, 6);
-  }, [snapshot]);
-
-  const heroMatch = upcomingMatches[0] ?? recentResults[0] ?? null;
+  const handleOpenClubByKeyword = (keyword: string) => {
+    const lower = keyword.toLocaleLowerCase("tr");
+    const team = snapshot.teams.find((t) =>
+      t.name.toLocaleLowerCase("tr").includes(lower)
+    );
+    if (team) {
+      openTeamDetail(team.id);
+    }
+  };
 
   return (
-    <div className="space-y-5">
-      {/* 1. Kasımpaşa SK Editorial Hero Banner */}
-      <section className="rounded-3xl bg-gradient-to-br from-[#012169] via-[#0B3285] to-[#011640] border border-sky-400/30 p-4 shadow-xl space-y-3 relative overflow-hidden">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <TeamCrest name="Kasımpaşa A.Ş." isKasimpasa size="sm" />
-            <div>
-              <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-sky-300 block">
-                Kasımpaşa SK Altyapı Merkezi
-              </span>
-              <h1 className="font-brand text-sm font-black tracking-wide text-white">
-                {snapshot.season} Gelişim Ligleri
-              </h1>
-            </div>
-          </div>
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 px-2.5 py-1 text-[10px] font-bold text-sky-200">
-            <ShieldCheck className="w-3 h-3 text-sky-300" aria-hidden="true" />
-            TFF Canlı
-          </span>
-        </div>
-
-        {heroMatch && (
-          <button
-            type="button"
-            onClick={() => onSelectMatch(heroMatch)}
-            className="w-full text-left rounded-2xl bg-[#011640]/85 hover:bg-[#011640] border border-white/15 p-3.5 transition-colors space-y-1.5"
-          >
-            <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider">
-              <span className="text-sky-300">
-                {heroMatch.status === "SCHEDULED"
-                  ? "Sıradaki Kasımpaşa Maçı"
-                  : "Son Kasımpaşa Maçı"}{" "}
-                • {heroMatch.category_code}
-              </span>
-              <span className="text-slate-300">{heroMatch.round_label}</span>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-brand text-sm font-extrabold text-white leading-snug">
-                {heroMatch.home_team_name}
-                <span className="text-sky-400 mx-1.5">
-                  {heroMatch.status === "COMPLETED" &&
-                  heroMatch.home_goals !== null
-                    ? `${heroMatch.home_goals} - ${heroMatch.away_goals}`
-                    : "vs"}
-                </span>
-                {heroMatch.away_team_name}
-              </p>
-              <ChevronRight className="w-4 h-4 text-sky-300 shrink-0" />
-            </div>
-
-            <p className="text-[11px] text-slate-300">
-              {formatMatchDateTime(heroMatch.scheduled_at)}
-              {heroMatch.venue_name ? ` • ${heroMatch.venue_name}` : ""}
-            </p>
-          </button>
-        )}
-      </section>
-
-      {/* 2. Kasımpaşa Tüm Yaş Grupları (U19–U13) Hızlı Durum */}
-      <section aria-label="Kasımpaşa Yaş Grupları" className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <Trophy className="w-4 h-4 text-sky-400" aria-hidden="true" />
-            <h2 className="font-brand text-xs font-extrabold uppercase tracking-wider text-sky-100">
-              Kasımpaşa Altyapı Takımları ({kasimpasaSummary.length})
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => setBottomTab("FAVORITES")}
-            className="text-[11px] font-bold text-sky-300 hover:text-white"
-          >
-            Kartları Gör
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          {kasimpasaSummary.map(({ group, row }) => (
-            <button
-              key={group.id}
-              type="button"
-              onClick={() => openTeamDetail(row.team_id, group.id)}
-              className="rounded-2xl bg-[#062052] hover:bg-[#0B2B6B] border border-white/10 hover:border-sky-400/40 p-3 text-left transition-all space-y-2"
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-brand text-sm font-black text-white">
-                  {group.category_code}
-                </span>
-                <span className="rounded-full bg-white text-[#012169] px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
-                  {row.rank}. Sıra
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-300 tabular-nums">
-                <strong className="text-white">{row.points} Puan</strong> •{" "}
-                {row.played}O {row.won}G {row.drawn}B {row.lost}M
-              </p>
-              <FormGuideBadge entries={row.recent_form.slice(-5)} />
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* 3. Son Kasımpaşa Skorları (Tıklayınca Kadro & Goller) */}
-      {recentResults.length > 0 && (
-        <section aria-label="Son Skorlar" className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Flame className="w-4 h-4 text-sky-400" aria-hidden="true" />
-              <h2 className="font-brand text-xs font-extrabold uppercase tracking-wider text-sky-100">
-                Son Kasımpaşa Sonuçları
-              </h2>
-            </div>
-            <span className="text-[10px] font-semibold text-slate-400">
-              Kadro & goller için dokun
+    <section aria-label="Kasımpaşa SK Altyapı Gündemi" className="space-y-4">
+      {/* Üst Hero Bandı (Kasımpaşa Lacivert + Siyah + Beyaz) */}
+      <div className="ksk-card-hero text-white rounded-2xl p-4 shadow-lg">
+        <div className="flex items-center gap-3">
+          <img
+            src={KASIMPASA_CREST}
+            alt="Kasımpaşa SK Arması"
+            className="w-12 h-12 object-contain shrink-0 drop-shadow"
+          />
+          <div className="space-y-1 min-w-0">
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Kasımpaşa SK Altyapı Gündemi</span>
             </span>
+            <h1 className="text-base font-extrabold leading-snug text-white">
+              U13–U17 Gelişim Ligleri ve U19 PAF
+            </h1>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Kemerburgaz Tesisleri ve deplasman fikstürü, canlı puan durumları
+              ve TFF resmi maç sonuçları.
+            </p>
+            <p className="text-[10.5px] text-zinc-400 tabular-nums pt-0.5">
+              Son TFF Senkronizasyonu: {formatMatchDateTime(snapshot.generated_at)}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Kasımpaşa SK Kategorilerinin Canlı Puan Özeti */}
+      {kasimpasaSummary.length > 0 && (
+        <div className="ksk-card rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-white inline-flex items-center gap-1.5">
+              <Flame className="w-4 h-4 text-sky-400" aria-hidden="true" />
+              <span>Kasımpaşa SK — Tüm Yaş Grupları</span>
+            </h2>
+            <button
+              type="button"
+              onClick={() => setBottomTab("FAVORITES")}
+              className="text-xs font-extrabold text-sky-300 hover:text-white inline-flex items-center gap-0.5"
+            >
+              <span>Kartlar</span>
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
 
-          <div className="space-y-2">
-            {recentResults.map((m) => {
-              const kpHome = m.home_team_name.includes("Kasımpaşa");
-              const myG = kpHome ? m.home_goals! : m.away_goals!;
-              const oppG = kpHome ? m.away_goals! : m.home_goals!;
-              const badgeCls =
-                myG > oppG
-                  ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/35"
-                  : myG === oppG
-                    ? "bg-amber-400/20 text-amber-200 border-amber-300/35"
-                    : "bg-rose-500/20 text-rose-300 border-rose-400/35";
-
-              return (
+          <ul className="divide-y divide-white/10">
+            {kasimpasaSummary.map((item) => (
+              <li
+                key={`${item.teamId}::${item.groupId}`}
+                className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
+              >
                 <button
-                  key={m.id}
                   type="button"
-                  onClick={() => onSelectMatch(m)}
-                  className="w-full rounded-2xl bg-[#062052] hover:bg-[#0B2B6B] border border-white/10 p-3 text-left transition-colors flex items-center justify-between gap-3"
+                  onClick={() => openTeamDetail(item.teamId, item.groupId)}
+                  className="inline-flex items-center gap-2.5 text-left hover:text-sky-300 min-w-0"
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
-                      {m.category_code} • {m.round_label}
+                  <span className="w-7 h-7 rounded-lg bg-[#0D2B6B] border border-white/15 text-white text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                    {item.rank}.
+                  </span>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-white block truncate">
+                      {item.groupLabel}
                     </span>
-                    <p className="text-xs font-bold text-white truncate">
-                      {m.home_team_name} - {m.away_team_name}
-                    </p>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {formatMatchDateTime(m.scheduled_at)}
-                    </p>
-                  </div>
-                  <div
-                    className={`rounded-xl border px-2.5 py-1.5 font-brand text-sm font-black tabular-nums shrink-0 ${badgeCls}`}
-                  >
-                    {m.home_goals} - {m.away_goals}
+                    <span className="text-[11px] text-zinc-400 block truncate tabular-nums">
+                      {item.played} Maç • {item.won}G {item.drawn}B {item.lost}M
+                    </span>
                   </div>
                 </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
 
-      {/* 4. Yaklaşan Kasımpaşa Maçları */}
-      {upcomingMatches.length > 0 && (
-        <section aria-label="Yaklaşan Maçlar" className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-sky-400" aria-hidden="true" />
-              <h2 className="font-brand text-xs font-extrabold uppercase tracking-wider text-sky-100">
-                Haftanın Kasımpaşa Programı
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setBottomTab("FIXTURE")}
-              className="text-[11px] font-bold text-sky-300 hover:text-white"
-            >
-              Tüm Fikstür
-            </button>
-          </div>
-
-          <div className="space-y-2">
-            {upcomingMatches.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onSelectMatch(m)}
-                className="w-full rounded-2xl bg-[#062052] hover:bg-[#0B2B6B] border border-white/10 p-3 text-left transition-colors flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
-                    {m.category_code} • {m.round_label}
-                  </span>
-                  <p className="text-xs font-bold text-white truncate">
-                    {m.home_team_name} - {m.away_team_name}
-                  </p>
-                  <p className="text-[11px] text-slate-300 truncate">
-                    {formatMatchDateTime(m.scheduled_at)}
-                    {m.venue_name ? ` • ${m.venue_name}` : ""}
-                  </p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-sky-300 shrink-0" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openTeamDetail(item.teamId, item.groupId, {
+                      initialSubTab: "STANDINGS",
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-full bg-white text-black px-2.5 py-1 text-[12px] font-extrabold shrink-0 tabular-nums hover:bg-zinc-200 transition-colors"
+                >
+                  <Trophy className="w-3 h-3 text-[#0D2B6B]" aria-hidden="true" />
+                  <span>{item.points} P</span>
+                </button>
+              </li>
             ))}
-          </div>
-        </section>
+          </ul>
+        </div>
       )}
-    </div>
+
+      {/* Haber Kategori Filtreleri */}
+      <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
+        {CATEGORY_FILTERS.map((cat) => {
+          const active = activeCategory === cat.id;
+          return (
+            <motion.button
+              key={cat.id}
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              aria-pressed={active}
+              onClick={() => setActiveCategory(cat.id)}
+              className={`flex items-center justify-center text-center leading-tight px-1 py-1.5 rounded-xl text-[11px] sm:text-[12px] font-bold transition-colors min-h-[40px] ${
+                active
+                  ? "bg-white text-black font-extrabold shadow-2xs"
+                  : "bg-[#222224] text-zinc-300 border border-white/10 hover:bg-[#2A2A2D]"
+              }`}
+            >
+              {cat.label}
+            </motion.button>
+          );
+        })}
+      </div>
+
+      {/* Haber Kartları */}
+      <div className="space-y-3">
+        {visibleNews.map((item, idx) => {
+          const isExpanded = expandedNewsId === item.id;
+          return (
+            <motion.article
+              key={item.id}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: "-20px" }}
+              transition={{ duration: 0.25, delay: Math.min(idx * 0.04, 0.16) }}
+              className="ksk-card rounded-2xl p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      item.category === "NATIONAL_TEAM"
+                        ? "bg-[#0D2B6B] text-white"
+                        : item.category === "TRANSFER"
+                          ? "bg-emerald-950 text-emerald-300 border border-emerald-500/30"
+                          : item.category === "BULLETIN"
+                            ? "bg-white text-black"
+                            : "bg-zinc-800 text-zinc-200 border border-white/10"
+                    }`}
+                  >
+                    {item.category === "NATIONAL_TEAM" && (
+                      <Award className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    {item.category === "TRANSFER" && (
+                      <Users className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    {item.category === "BULLETIN" && (
+                      <BellRing className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    {item.category === "TOURNAMENT" && (
+                      <Newspaper className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    <span>{item.categoryLabel}</span>
+                  </span>
+
+                  <span className="px-2 py-0.5 rounded-full bg-black/40 border border-white/10 text-zinc-300 text-[11px] font-semibold">
+                    {item.ageGroupTag}
+                  </span>
+                </div>
+
+                <span className="text-[11px] text-zinc-500 shrink-0">
+                  {item.publishedAt}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedNewsId(isExpanded ? null : item.id)
+                }
+                className="text-left w-full group"
+              >
+                <h2 className="text-sm font-bold text-white group-hover:text-sky-300 leading-snug transition-colors">
+                  {item.title}
+                </h2>
+              </button>
+
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                {isExpanded ? item.fullText : item.summary}
+              </p>
+
+              <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {item.relatedClubKeywords.map((kw) => (
+                    <button
+                      key={kw}
+                      type="button"
+                      onClick={() => handleOpenClubByKeyword(kw)}
+                      className="inline-flex items-center gap-1 rounded-full bg-black/40 hover:bg-[#0D2B6B] border border-white/15 px-2 py-0.5 text-[11px] font-semibold text-zinc-200 transition-colors"
+                    >
+                      <img
+                        src={resolveTeamLogo(kw)}
+                        onError={(e) => {
+                          if (
+                            e.currentTarget.src !==
+                            window.location.origin + APP_ICON_LOGO
+                          ) {
+                            e.currentTarget.src = APP_ICON_LOGO;
+                          }
+                        }}
+                        alt=""
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 rounded-full object-contain bg-white/90"
+                      />
+                      <span>{kw}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <ShareTriggerButton
+                    variant="ghost"
+                    label="Paylaş"
+                    ariaLabel={`${item.title} haberini paylaş`}
+                    onClick={() => openShare(buildNewsSharePayload(item))}
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedNewsId(isExpanded ? null : item.id)
+                    }
+                    className="text-[12px] font-extrabold text-sky-300 hover:text-white hover:underline"
+                  >
+                    {isExpanded ? "Kısalt" : "Devamını Oku ›"}
+                  </button>
+                </div>
+              </div>
+            </motion.article>
+          );
+        })}
+      </div>
+
+      {/* Hızlı Fikstür Kısayolu */}
+      <motion.button
+        type="button"
+        whileHover={{ scale: 1.01 }}
+        whileTap={{ scale: 0.99 }}
+        onClick={() => setBottomTab("FIXTURE")}
+        className="w-full ksk-card rounded-2xl p-4 flex items-center justify-between hover:border-white/25 transition-colors"
+      >
+        <div className="flex items-center gap-3 text-left">
+          <div className="w-10 h-10 rounded-xl bg-[#0D2B6B] border border-white/15 text-white flex items-center justify-center shrink-0">
+            <Calendar className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div>
+            <span className="text-xs font-bold text-white block">
+              Kasımpaşa SK Haftalık Maç Programı
+            </span>
+            <span className="text-[12px] text-zinc-400 block">
+              U13–U19 fikstür, saha ve maç sonuçlarını görüntüleyin
+            </span>
+          </div>
+        </div>
+        <ChevronRight className="w-4 h-4 text-zinc-400" aria-hidden="true" />
+      </motion.button>
+    </section>
   );
 }

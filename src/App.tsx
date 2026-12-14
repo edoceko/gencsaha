@@ -5,7 +5,7 @@ import { BottomNav } from "./components/BottomNav";
 import { FixtureTabView } from "./components/FixtureTabView";
 import { HeaderBar } from "./components/HeaderBar";
 import { HomeFeedView } from "./components/HomeFeedView";
-import { MatchDetailDrawer } from "./components/MatchDetailDrawer";
+import { PullToRefresh } from "./components/PullToRefresh";
 import { SearchView } from "./components/SearchView";
 import { ShareSheetModal } from "./components/ShareSheetModal";
 import { SplashScreen } from "./components/SplashScreen";
@@ -13,9 +13,8 @@ import { TeamCard } from "./components/TeamCard";
 import { TeamDetailView } from "./components/TeamDetailView";
 import { buildTeamCardData } from "./lib/selectors";
 import { useAppStore } from "./store/useAppStore";
-import type { Match } from "./types/gencsaha";
 
-const SPLASH_SHOWN_KEY = "gencsaha:splash_shown:v1";
+const SPLASH_SHOWN_KEY = "gencsaha:splash_shown:v3";
 
 function hasSeenSplashInSession(): boolean {
   try {
@@ -29,7 +28,7 @@ function markSplashSeenInSession(): void {
   try {
     sessionStorage.setItem(SPLASH_SHOWN_KEY, "1");
   } catch {
-    // ignore
+    // Ignore storage errors
   }
 }
 
@@ -50,7 +49,6 @@ export default function App() {
   const closeTeamDetail = useAppStore((s) => s.closeTeamDetail);
 
   const [showSplash, setShowSplash] = useState(() => !hasSeenSplashInSession());
-  const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
 
   useEffect(() => {
     void loadSnapshot();
@@ -65,7 +63,7 @@ export default function App() {
     const timer = window.setTimeout(() => {
       markSplashSeenInSession();
       setShowSplash(false);
-    }, 2200);
+    }, 2400);
     return () => window.clearTimeout(timer);
   }, [snapshot, showSplash]);
 
@@ -78,11 +76,11 @@ export default function App() {
         return buildTeamCardData(snapshot, teamId, groupId);
       })
       .filter((item): item is NonNullable<typeof item> => item !== null)
-      .sort((a, b) => a.group.sort_order - b.group.sort_order);
+      .sort((a, b) => (a.group.sort_order ?? 99) - (b.group.sort_order ?? 99));
   }, [snapshot, favoriteKeys]);
 
   const activeViewKey = selectedTeamRef
-    ? `detail-${selectedTeamRef.teamId}-${selectedTeamRef.groupId ?? ""}`
+    ? `detail-${selectedTeamRef.teamId}`
     : bottomTab;
 
   useEffect(() => {
@@ -94,7 +92,7 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <SplashScreen
           syncing={loading && !snapshot}
-          matchCount={snapshot?.stats.kasimpasa_matches}
+          matchCount={snapshot?.matches.length}
           season={snapshot?.season}
           onEnter={() => setShowSplash(false)}
         />
@@ -104,27 +102,31 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="max-w-md mx-auto min-h-screen bg-[#011640] relative pb-24 text-white shadow-2xl">
+      <div className="max-w-md mx-auto min-h-screen bg-[#000000] relative pb-24 text-white">
         <HeaderBar snapshot={snapshot} />
+        <PullToRefresh
+          onRefresh={() => loadSnapshot({ forceRevalidate: true })}
+          snapshotGeneratedAt={snapshot?.generated_at}
+        />
 
-        <main className="px-4 pt-3.5 space-y-4">
+        <main className="px-4 pt-3 space-y-4">
           {loading && !snapshot && (
-            <div className="rounded-2xl bg-[#062052] border border-white/10 p-6 text-center text-xs text-sky-200">
-              TFF Gelişim Ligleri verisi yükleniyor…
+            <div className="ksk-card rounded-2xl p-6 text-center text-sm text-zinc-400">
+              Canlı TFF Kasımpaşa verisi yükleniyor…
             </div>
           )}
 
           {error && !snapshot && (
             <div
               role="alert"
-              className="rounded-2xl bg-rose-950/60 border border-rose-500/40 p-4 text-xs text-rose-200 space-y-3"
+              className="bg-red-950/60 border border-red-500/40 rounded-2xl p-4 text-sm text-red-200"
             >
-              <p className="font-bold text-sm">Veri yüklenemedi</p>
-              <p>{error}</p>
+              <p className="font-semibold mb-2">Veri yüklenemedi</p>
+              <p className="text-xs mb-3">{error}</p>
               <button
                 type="button"
                 onClick={() => void loadSnapshot({ forceRevalidate: true })}
-                className="rounded-xl bg-white text-[#012169] px-4 py-2 text-xs font-extrabold"
+                className="rounded-lg bg-white text-black px-3 py-2 text-xs font-extrabold"
               >
                 Tekrar Dene
               </button>
@@ -137,7 +139,7 @@ export default function App() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.16, ease: "easeOut" }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
             >
               {snapshot && selectedTeamRef && (
                 <TeamDetailView
@@ -147,41 +149,37 @@ export default function App() {
                   initialSubTab={selectedTeamRef.initialSubTab}
                   highlightMatchId={selectedTeamRef.highlightMatchId}
                   onBack={closeTeamDetail}
-                  onSelectMatch={setSelectedMatch}
                 />
               )}
 
               {snapshot && !selectedTeamRef && bottomTab === "HOME" && (
-                <HomeFeedView
-                  snapshot={snapshot}
-                  onSelectMatch={setSelectedMatch}
-                />
+                <HomeFeedView snapshot={snapshot} />
               )}
 
               {snapshot && !selectedTeamRef && bottomTab === "FAVORITES" && (
                 <section aria-label="Favori Takımlarım" className="space-y-4">
                   {favoriteCards.length === 0 ? (
-                    <div className="rounded-2xl bg-[#062052] border border-white/10 p-6 text-center text-xs text-slate-300 space-y-3">
+                    <div className="ksk-card rounded-2xl p-6 text-center text-sm text-zinc-300 space-y-3">
                       <p>
-                        Henüz favori takım seçilmedi. Kasımpaşa SK altyapı
+                        Henüz favori takım seçilmedi. Kasımpaşa SK U13–U19
                         takımlarını tek tıkla geri yükleyebilir veya Arama
-                        sekmesinden istediğin takımı ⭐ ile ekleyebilirsin.
+                        sekmesinden ⭐ ile ekleyebilirsiniz.
                       </p>
                       <div className="flex flex-wrap justify-center gap-2">
                         <button
                           type="button"
                           onClick={resetKasimpasaFavorites}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#012169] px-4 py-2.5 text-xs font-extrabold"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white text-black px-4 py-2.5 text-xs font-extrabold hover:bg-zinc-200 min-h-[40px]"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          Kasımpaşa U13–U19 Yükle
+                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Kasımpaşa U13–U19 Yükle</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setBottomTab("SEARCH")}
-                          className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 text-white px-4 py-2.5 text-xs font-bold"
+                          className="inline-flex items-center justify-center rounded-xl bg-[#0D2B6B] text-white border border-white/15 px-4 py-2.5 text-xs font-bold hover:bg-[#1B4DB8] min-h-[40px]"
                         >
-                          Takım Ara
+                          Kulüp Ara
                         </button>
                       </div>
                     </div>
@@ -194,7 +192,6 @@ export default function App() {
                           isFavorite={true}
                           onToggleFavorite={toggleFavorite}
                           onOpenDetail={openTeamDetail}
-                          onSelectMatch={setSelectedMatch}
                         />
                       ))}
 
@@ -202,18 +199,18 @@ export default function App() {
                         <button
                           type="button"
                           onClick={resetKasimpasaFavorites}
-                          className="rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sky-200 py-2.5 px-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 min-h-[42px]"
+                          className="rounded-xl bg-[#0D2B6B] hover:bg-[#1B4DB8] border border-white/15 text-white py-3 px-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 min-h-[44px]"
                         >
                           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                          Kasımpaşa Tümü
+                          <span>Kasımpaşa Tümü</span>
                         </button>
                         <button
                           type="button"
                           onClick={clearFavorites}
-                          className="rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white py-2.5 px-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 min-h-[42px]"
+                          className="rounded-xl bg-[#D61F26] hover:bg-red-700 text-white py-3 px-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 min-h-[44px]"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          Temizle
+                          <span>Favorileri Sıfırla</span>
                         </button>
                       </div>
                     </>
@@ -226,29 +223,22 @@ export default function App() {
               )}
 
               {snapshot && !selectedTeamRef && bottomTab === "FIXTURE" && (
-                <FixtureTabView
-                  snapshot={snapshot}
-                  onSelectMatch={setSelectedMatch}
-                />
+                <FixtureTabView snapshot={snapshot} />
               )}
             </motion.div>
           </AnimatePresence>
 
           <footer className="pt-4 pb-2 text-center border-t border-white/10 space-y-1">
-            <p className="text-[11px] font-semibold text-slate-400">
-              GençSaha • Kasımpaşa SK Altyapı Takip
+            <p className="text-[12px] font-medium text-zinc-400">
+              Genç Saha • Kasımpaşa SK Altyapı • EdoDzeko
             </p>
-            <p className="text-[10px] text-slate-500">
+            <p className="text-[11px] text-zinc-500">
               Veri kaynağı: TFF Resmi Gelişim Ligleri (tff.org)
             </p>
           </footer>
         </main>
 
         <BottomNav activeTab={bottomTab} onSelect={setBottomTab} />
-        <MatchDetailDrawer
-          match={selectedMatch}
-          onClose={() => setSelectedMatch(null)}
-        />
         <ShareSheetModal />
       </div>
     </MotionConfig>

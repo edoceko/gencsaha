@@ -2,10 +2,10 @@ name: Sync TFF Data & Deploy to Firebase Spark ($0)
 
 on:
   schedule:
-    # Maç günleri (Cumartesi & Pazar) 09:00-19:00 UTC (12:00-22:00 TR) her 2 saatte bir
-    - cron: "0 9,11,13,15,17,19 * * 6,0"
-    # Hafta içi günde 1 kez (07:00 UTC / 10:00 TR) fikstür/erteleme kontrolü
-    - cron: "0 7 * * 1-5"
+    # Maç günleri (Cumartesi & Pazar) 09:00-20:00 UTC (12:00-23:00 TR) saatlik
+    - cron: "0 9-20 * * 6,0"
+    # Hafta içi her 2 saatte bir (07:00-19:00 UTC / 10:00-22:00 TR) geç girilen skor/fikstür kontrolü
+    - cron: "0 7,9,11,13,15,17,19 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -23,8 +23,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Fetch latest Kasımpaşa SK TFF Gelişim Ligi data
-        run: python pipeline/scrape_tff.py --season 2026-2027 --out public/data/snapshot.json
+      - name: Fetch latest Kasımpaşa SK TFF Gelişim Ligleri data
+        run: python pipeline/scrape_tff.py --season 2026-2027 --workers 10 --out public/data/snapshot.json
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

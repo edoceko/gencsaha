@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "site": "gencsaha",
     "public": "dist",
     "ignore": [
       "firebase.json",

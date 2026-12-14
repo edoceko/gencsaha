@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .firebase/
+.wrangler/
 *.log
 .DS_Store
 __pycache__/

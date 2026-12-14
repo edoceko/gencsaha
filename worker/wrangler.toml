@@ -1,0 +1,6 @@
+name = "gencsaha-live-api"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+[observability]
+enabled = true

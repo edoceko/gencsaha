@@ -1,180 +1,261 @@
-import { useMemo, useState } from "react";
-import { Search, Star, X } from "lucide-react";
-import { formatFriendlyGroupTitle } from "../lib/selectors";
+import { useId } from "react";
+import { ChevronRight, RotateCcw, Search, Star } from "lucide-react";
+import {
+  formatFriendlyGroupTitle,
+  getCategoryOptions,
+  getGroupOptions,
+  getMatchingTeamCandidates,
+} from "../lib/selectors";
+import { resolveTeamLogo } from "../lib/teamLogos";
 import { useAppStore } from "../store/useAppStore";
 import {
-  CATEGORY_ORDER,
+  APP_ICON_LOGO,
   type CategoryCode,
   type DatasetSnapshot,
 } from "../types/gencsaha";
-import { TeamCrest } from "./TeamCrest";
+import { DropdownSelect } from "./DropdownSelect";
 
 interface SearchViewProps {
   snapshot: DatasetSnapshot;
 }
 
 export function SearchView({ snapshot }: SearchViewProps) {
-  const favoriteKeys = useAppStore((s) => s.favoriteKeys);
-  const toggleFavorite = useAppStore((s) => s.toggleFavorite);
-  const openTeamDetail = useAppStore((s) => s.openTeamDetail);
+  const searchInputId = useId();
+  const {
+    filterMode,
+    filters,
+    favoriteKeys,
+    setFilterMode,
+    setCategoryCode,
+    setGroupId,
+    setQuery,
+    resetFilters,
+    toggleFavorite,
+    openTeamDetail,
+  } = useAppStore();
 
-  const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<CategoryCode | "ALL">(
-    "ALL"
-  );
+  const categories = getCategoryOptions(snapshot, "ALL");
+  const groups = getGroupOptions(snapshot, "ALL", filters.categoryCode);
+
+  const hasSearchCriteria =
+    (filterMode === "SEARCH" && filters.query.trim().length >= 1) ||
+    (filterMode === "CASCADE" &&
+      (filters.categoryCode !== "ALL" || filters.groupId !== "ALL"));
+
+  const matchingTeams = hasSearchCriteria
+    ? getMatchingTeamCandidates(
+        snapshot,
+        {
+          province: "ALL",
+          categoryCode:
+            filterMode === "CASCADE" ? filters.categoryCode : "ALL",
+          groupId: filterMode === "CASCADE" ? filters.groupId : "ALL",
+          query: filterMode === "SEARCH" ? filters.query : "",
+        },
+        60
+      )
+    : [];
 
   const favSet = new Set(favoriteKeys);
 
-  const results = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase("tr");
-    const items: Array<{
-      key: string;
-      teamId: string;
-      teamName: string;
-      isKasimpasa: boolean;
-      groupId: string;
-      categoryCode: CategoryCode;
-      groupLabel: string;
-      rank: number;
-      points: number;
-    }> = [];
-
-    for (const group of snapshot.groups) {
-      if (categoryFilter !== "ALL" && group.category_code !== categoryFilter) {
-        continue;
-      }
-      const rows = snapshot.standings_by_group[group.id] ?? [];
-      for (const row of rows) {
-        if (
-          q &&
-          !row.team_name.toLocaleLowerCase("tr").includes(q) &&
-          !group.category_name.toLocaleLowerCase("tr").includes(q)
-        ) {
-          continue;
-        }
-        items.push({
-          key: `${row.team_id}::${group.id}`,
-          teamId: row.team_id,
-          teamName: row.team_name,
-          isKasimpasa: row.is_kasimpasa,
-          groupId: group.id,
-          categoryCode: group.category_code,
-          groupLabel: formatFriendlyGroupTitle(
-            group.category_name,
-            group.group_name
-          ),
-          rank: row.rank,
-          points: row.points,
-        });
-      }
-    }
-
-    return items.sort((a, b) => {
-      if (a.isKasimpasa !== b.isKasimpasa) return a.isKasimpasa ? -1 : 1;
-      const ca = CATEGORY_ORDER.indexOf(a.categoryCode);
-      const cb = CATEGORY_ORDER.indexOf(b.categoryCode);
-      if (ca !== cb) return ca - cb;
-      return a.rank - b.rank;
-    });
-  }, [snapshot, query, categoryFilter]);
-
   return (
-    <section aria-label="Takım ve Grup Arama" className="space-y-4">
-      <div className="rounded-2xl bg-[#062052] border border-white/10 p-3.5 space-y-3">
-        <div className="relative">
-          <Search
-            className="w-4 h-4 text-sky-300 absolute left-3.5 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Kulüp veya yaş grubu ara (ör. Kasımpaşa, U17)…"
-            className="w-full rounded-xl bg-[#011640] border border-white/15 focus:border-sky-400 pl-10 pr-9 py-2.5 text-xs text-white placeholder:text-slate-400 outline-none"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              aria-label="Aramayı temizle"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1"
-            >
-              <X className="w-4 h-4" />
-            </button>
+    <section aria-label="Kulüp ve Kategori Arama" className="space-y-4">
+      <div className="ksk-card rounded-2xl p-4">
+        {/* Mod Seçimi: Kulüp Arama / Kademeli Seçim */}
+        <div
+          role="tablist"
+          aria-label="Arama modu"
+          className="grid grid-cols-2 bg-black/50 p-1 rounded-xl border border-white/10 mb-3"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filterMode === "SEARCH"}
+            onClick={() => setFilterMode("SEARCH")}
+            className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+              filterMode === "SEARCH"
+                ? "bg-white text-black shadow-xs"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            Kulüp Arama
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filterMode === "CASCADE"}
+            onClick={() => setFilterMode("CASCADE")}
+            className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+              filterMode === "CASCADE"
+                ? "bg-white text-black shadow-xs"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            Kademeli Filtreleme
+          </button>
+        </div>
+
+        {filterMode === "SEARCH" ? (
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label
+                htmlFor={searchInputId}
+                className="block text-[12px] font-medium text-zinc-400"
+              >
+                Kulüp veya Kategori Adı Yazın
+              </label>
+              {filters.query.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  className="inline-flex items-center gap-1 text-[12px] font-bold text-sky-300 hover:underline"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  Temizle
+                </button>
+              )}
+            </div>
+            <div className="relative">
+              <Search
+                className="w-4 h-4 text-zinc-500 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <input
+                id={searchInputId}
+                type="search"
+                value={filters.query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Örn: Kasımpaşa, Beşiktaş, Fenerbahçe, U17..."
+                className="border border-white/15 rounded-lg py-3 pl-9 pr-3 w-full bg-[#141416] text-sm text-white placeholder:text-zinc-500 min-h-[44px]"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-zinc-400">
+                Kategori ve Grup Seçerek Takımları Listeleyin
+              </span>
+              {(filters.categoryCode !== "ALL" ||
+                filters.groupId !== "ALL") && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 text-[12px] font-bold text-sky-300 hover:underline"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  Sıfırla
+                </button>
+              )}
+            </div>
+            <DropdownSelect
+              label="Kategori Seçin"
+              value={filters.categoryCode}
+              placeholderOption="Kategori Seçin"
+              options={categories.map((c) => ({
+                value: c.code,
+                label: c.name,
+              }))}
+              onChange={(val) => setCategoryCode(val as CategoryCode | "ALL")}
+            />
+            <DropdownSelect
+              label="Grup Seçin"
+              value={filters.groupId}
+              placeholderOption="Tüm Gruplar"
+              options={groups.map((g) => ({
+                value: g.id,
+                label: formatFriendlyGroupTitle(g.category_name, g.group_name),
+              }))}
+              onChange={setGroupId}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Sonuçlar */}
+      {hasSearchCriteria && (
+        <div className="ksk-card rounded-2xl p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-bold text-white">
+              Arama Sonuçları ({matchingTeams.length} Takım)
+            </h2>
+            <span className="text-[11px] text-zinc-400">
+              ⭐ Favoriye Ekle / Çıkar
+            </span>
+          </div>
+
+          {matchingTeams.length === 0 ? (
+            <p className="text-xs text-zinc-400 py-4 text-center">
+              Aradığınız kritere uygun kulüp veya kategori bulunamadı.
+            </p>
+          ) : (
+            <ul className="divide-y divide-white/10">
+              {matchingTeams.map((t) => {
+                const isFav = favSet.has(t.key);
+                return (
+                  <li
+                    key={t.key}
+                    className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openTeamDetail(t.teamId, t.groupId)}
+                      className="flex-1 flex items-center gap-2.5 text-left hover:text-sky-300 min-w-0 py-1"
+                    >
+                      <img
+                        src={resolveTeamLogo(t.teamName)}
+                        onError={(e) => {
+                          if (
+                            e.currentTarget.src !==
+                            window.location.origin + APP_ICON_LOGO
+                          ) {
+                            e.currentTarget.src = APP_ICON_LOGO;
+                          }
+                        }}
+                        alt=""
+                        aria-hidden="true"
+                        className="w-8 h-8 rounded-lg object-contain bg-[#141416] p-0.5 border border-white/10 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <span className="text-sm font-bold text-white block truncate">
+                          {t.teamName}
+                        </span>
+                        <span className="text-xs text-zinc-400 block truncate">
+                          {t.friendlyGroupTitle}
+                          {t.rank !== null ? ` • ${t.rank}. Sıra` : ""}
+                        </span>
+                      </div>
+                      <ChevronRight
+                        className="w-4 h-4 text-zinc-500 shrink-0"
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-pressed={isFav}
+                      aria-label={
+                        isFav
+                          ? `${t.teamName} (${t.friendlyGroupTitle}) favorilerden çıkar`
+                          : `${t.teamName} (${t.friendlyGroupTitle}) favorilere ekle`
+                      }
+                      onClick={() => toggleFavorite(t.teamId, t.groupId)}
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full hover:bg-white/10 shrink-0"
+                    >
+                      <Star
+                        className={`w-5 h-5 ${
+                          isFav ? "fill-white text-white" : "text-zinc-500"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
-
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-          {(["ALL", ...CATEGORY_ORDER] as const).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategoryFilter(cat)}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition-colors ${
-                categoryFilter === cat
-                  ? "bg-white text-[#012169]"
-                  : "bg-[#011640] text-slate-300 border border-white/10 hover:text-white"
-              }`}
-            >
-              {cat === "ALL" ? "Tümü" : cat}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        <p className="text-[11px] font-semibold text-slate-400 px-1">
-          {results.length} takım listeleniyor (favoriye eklemek için ⭐ dokun)
-        </p>
-        {results.map((item) => {
-          const isFav = favSet.has(item.key);
-          return (
-            <div
-              key={item.key}
-              className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
-                item.isKasimpasa
-                  ? "bg-gradient-to-r from-[#012169] to-[#092968] border-sky-400/35"
-                  : "bg-[#062052] border-white/10"
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => openTeamDetail(item.teamId, item.groupId)}
-                className="flex items-center gap-3 min-w-0 text-left flex-1"
-              >
-                <TeamCrest
-                  name={item.teamName}
-                  isKasimpasa={item.isKasimpasa}
-                  size="sm"
-                />
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-white truncate">
-                    {item.teamName}
-                  </p>
-                  <p className="text-[11px] text-sky-200 truncate">
-                    {item.groupLabel} • {item.rank}. Sıra ({item.points} P)
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleFavorite(item.teamId, item.groupId)}
-                aria-label={isFav ? "Favorilerden çıkar" : "Favorilere ekle"}
-                aria-pressed={isFav}
-                className="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/15 flex items-center justify-center shrink-0"
-              >
-                <Star
-                  className={`w-4 h-4 ${
-                    isFav ? "fill-sky-400 text-sky-400" : "text-slate-400"
-                  }`}
-                />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+      )}
     </section>
   );
 }

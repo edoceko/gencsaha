@@ -1,11 +1,12 @@
 {
-  "name": "GençSaha — Kasımpaşa SK Altyapı",
-  "short_name": "GençSaha",
-  "description": "Kasımpaşa SK U13–U19 Gelişim Ligleri canlı fikstür, puan durumu ve maç detay takip platformu",
+  "name": "Genç Saha — Kasımpaşa SK Altyapı",
+  "short_name": "Genç Saha",
+  "description": "Kasımpaşa SK U13–U17 Gelişim Ligleri ve U19 PAF Ligi canlı fikstür, maç sonuçları ve puan durumu takip uygulaması.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#011640",
-  "theme_color": "#011640",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "tr",
   "icons": [
     {
       "src": "/assets/icon-192.png",

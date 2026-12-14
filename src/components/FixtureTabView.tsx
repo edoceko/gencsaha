@@ -1,240 +1,397 @@
 import { useMemo, useState } from "react";
-import { Calendar, CheckCircle2, Share2 } from "lucide-react";
-import { formatMatchDateTime } from "../lib/selectors";
-import { buildMatchSharePayload } from "../lib/share";
+import { Calendar, CheckCircle2, RefreshCw, Star } from "lucide-react";
+import {
+  formatFriendlyGroupTitle,
+  formatMatchDateTime,
+  getMatchStatusBadge,
+  isAwaitingResultMatch,
+  isWithdrawnMatch,
+} from "../lib/selectors";
+import { buildMatchSharePayload, canShareMatch } from "../lib/share";
+import { resolveTeamLogo } from "../lib/teamLogos";
 import { useAppStore } from "../store/useAppStore";
 import {
+  APP_ICON_LOGO,
   CATEGORY_ORDER,
   type CategoryCode,
   type DatasetSnapshot,
-  type Match,
 } from "../types/gencsaha";
+import { MatchEventsBlock } from "./MatchEventsBlock";
+import { ShareTriggerButton } from "./ShareTriggerButton";
 import { VenueLocationBar } from "./VenueLocationBar";
 
 interface FixtureTabViewProps {
   snapshot: DatasetSnapshot;
-  onSelectMatch: (match: Match) => void;
 }
 
-type FixturePeriod = "UPCOMING" | "COMPLETED" | "ALL";
+type FixturePeriod = "WEEKLY" | "MONTHLY" | "COMPLETED";
+type AgeFilter = "ALL" | CategoryCode;
 
-export function FixtureTabView({
-  snapshot,
-  onSelectMatch,
-}: FixtureTabViewProps) {
-  const openShare = useAppStore((s) => s.openShare);
-  const [period, setPeriod] = useState<FixturePeriod>("UPCOMING");
-  const [ageFilter, setAgeFilter] = useState<CategoryCode | "ALL">("ALL");
+export function FixtureTabView({ snapshot }: FixtureTabViewProps) {
+  const {
+    favoriteKeys,
+    loading,
+    loadSnapshot,
+    toggleFavorite,
+    openTeamDetail,
+    openShare,
+  } = useAppStore();
+
+  const [period, setPeriod] = useState<FixturePeriod>("WEEKLY");
+  const [ageFilter, setAgeFilter] = useState<AgeFilter>("ALL");
   const [onlyKasimpasa, setOnlyKasimpasa] = useState(true);
-  const [limit, setLimit] = useState(30);
+  const [limit, setLimit] = useState(40);
+
+  const favSet = useMemo(() => new Set(favoriteKeys), [favoriteKeys]);
 
   const filteredMatches = useMemo(() => {
-    const nowTs = Date.now() - 3 * 60 * 60 * 1000;
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const minTs = startOfToday.getTime();
+
     return snapshot.matches
       .filter((m) => {
-        if (onlyKasimpasa && !m.is_kasimpasa_match) return false;
         if (ageFilter !== "ALL" && m.category_code !== ageFilter) return false;
-        if (period === "UPCOMING") {
-          return (
-            m.status === "SCHEDULED" &&
-            (!m.scheduled_at || Date.parse(m.scheduled_at) >= nowTs)
-          );
+        if (onlyKasimpasa && !m.is_kasimpasa_match) {
+          const h = m.home_team_name.toLocaleLowerCase("tr");
+          const a = m.away_team_name.toLocaleLowerCase("tr");
+          if (!h.includes("kasımpaşa") && !a.includes("kasımpaşa")) {
+            return false;
+          }
+        }
+
+        if (period === "WEEKLY") {
+          if (
+            m.status !== "SCHEDULED" ||
+            !m.scheduled_at ||
+            isWithdrawnMatch(m) ||
+            isAwaitingResultMatch(m)
+          ) {
+            return false;
+          }
+          const ts = Date.parse(m.scheduled_at);
+          return !Number.isNaN(ts) && ts >= minTs;
         }
         if (period === "COMPLETED") {
-          return m.status === "COMPLETED";
+          return (
+            (m.status === "COMPLETED" || m.status === "WALKOVER") &&
+            m.home_goals !== null &&
+            m.away_goals !== null
+          );
         }
-        return true;
+        return !isWithdrawnMatch(m);
       })
       .sort((a, b) => {
-        const ta = a.scheduled_at ? Date.parse(a.scheduled_at) : a.week * 1e9;
-        const tb = b.scheduled_at ? Date.parse(b.scheduled_at) : b.week * 1e9;
-        return period === "COMPLETED" ? tb - ta : ta - tb;
+        const ta = a.scheduled_at ? Date.parse(a.scheduled_at) : 0;
+        const tb = b.scheduled_at ? Date.parse(b.scheduled_at) : 0;
+        if (period === "WEEKLY") {
+          return ta - tb;
+        }
+        return tb - ta;
       });
   }, [snapshot, period, ageFilter, onlyKasimpasa]);
 
   const visible = filteredMatches.slice(0, limit);
-  const syncedDate = new Date(snapshot.generated_at).toLocaleString("tr-TR", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const syncedTimeLabel = formatMatchDateTime(snapshot.generated_at);
 
   return (
-    <section aria-label="Fikstür Bülteni" className="space-y-4">
-      <div className="rounded-2xl bg-[#062052] border border-white/10 p-4 space-y-3">
+    <section
+      aria-label="Kasımpaşa SK Haftalık ve Aylık Fikstür Bülteni"
+      className="space-y-4"
+    >
+      {/* Senkronizasyon ve Filtre Kartı */}
+      <div className="ksk-card rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <CheckCircle2
                 className="w-4 h-4 text-emerald-400 shrink-0"
                 aria-hidden="true"
               />
-              <h1 className="font-brand text-sm font-extrabold text-white">
-                TFF Gelişim Ligleri Fikstürü
+              <h1 className="text-sm font-bold text-white truncate">
+                Kasımpaşa SK Fikstür Bülteni
               </h1>
             </div>
-            <p className="text-[11px] text-slate-300 mt-0.5">
-              Son TFF senkronizasyonu: {syncedDate}
+            <p className="text-[12px] text-zinc-400 mt-0.5">
+              TFF verileriyle güncellendi (Son kontrol: {syncedTimeLabel})
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => setOnlyKasimpasa((v) => !v)}
-            aria-pressed={onlyKasimpasa}
-            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition-colors shrink-0 ${
-              onlyKasimpasa
-                ? "bg-white text-[#012169] border-white"
-                : "bg-[#011640] text-slate-300 border-white/15"
-            }`}
+            onClick={() => void loadSnapshot({ forceRevalidate: true })}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-black/50 hover:bg-[#0D2B6B] border border-white/15 px-3 py-2 text-xs font-bold text-white shrink-0 min-h-[38px]"
           >
-            {onlyKasimpasa ? "Sadece Kasımpaşa" : "Tüm Grup"}
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            <span>Güncelle</span>
           </button>
         </div>
 
-        {/* Period Switcher */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#011640] p-1 border border-white/10">
+        {/* Dönem Seçici */}
+        <div
+          role="tablist"
+          aria-label="Fikstür dönemi"
+          className="grid grid-cols-3 bg-black/50 p-1 rounded-xl border border-white/10"
+        >
           {(
             [
-              { id: "UPCOMING", label: "Gelecek" },
-              { id: "COMPLETED", label: "Oynanan" },
-              { id: "ALL", label: "Tüm Sezon" },
+              { id: "WEEKLY", label: "Haftalık Program" },
+              { id: "COMPLETED", label: "Sonuçlananlar" },
+              { id: "MONTHLY", label: "Aylık Bülten" },
             ] as const
-          ).map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => {
-                setPeriod(p.id);
-                setLimit(30);
-              }}
-              className={`py-1.5 rounded-lg text-xs font-extrabold transition-colors ${
-                period === p.id
-                  ? "bg-[#1D63DC] text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+          ).map((tab) => {
+            const active = period === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setPeriod(tab.id);
+                  setLimit(40);
+                }}
+                className={`min-h-[36px] rounded-lg text-[12px] font-bold transition-colors ${
+                  active
+                    ? "bg-white text-black shadow-xs"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Age Category Filter */}
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-          {(["ALL", ...CATEGORY_ORDER] as const).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => {
-                setAgeFilter(cat);
-                setLimit(30);
-              }}
-              className={`px-3 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition-colors ${
-                ageFilter === cat
-                  ? "bg-white text-[#012169]"
-                  : "bg-[#011640] text-slate-300 border border-white/10"
-              }`}
-            >
-              {cat === "ALL" ? "Tümü" : cat}
-            </button>
-          ))}
+        {/* Yaş Kategorisi Hızlı Geçişi */}
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+          {(["ALL", ...CATEGORY_ORDER] as const).map((cat) => {
+            const active = ageFilter === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setAgeFilter(cat);
+                  setLimit(40);
+                }}
+                className={`px-3 py-1 rounded-full text-[12px] font-semibold whitespace-nowrap transition-colors ${
+                  active
+                    ? "bg-[#0D2B6B] text-white border border-white/25 font-extrabold"
+                    : "bg-black/40 text-zinc-400 border border-white/10 hover:text-white"
+                }`}
+              >
+                {cat === "ALL" ? "Tümü" : cat}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Kasımpaşa / Grup Tüm Maçlar */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={onlyKasimpasa}
+            onClick={() => {
+              setOnlyKasimpasa(true);
+              setLimit(40);
+            }}
+            className={`px-3 py-1 rounded-full text-[12px] font-semibold whitespace-nowrap transition-colors ${
+              onlyKasimpasa
+                ? "bg-white text-black font-extrabold"
+                : "bg-black/40 text-zinc-400 border border-white/10 hover:text-white"
+            }`}
+          >
+            Sadece Kasımpaşa
+          </button>
+          <button
+            type="button"
+            aria-pressed={!onlyKasimpasa}
+            onClick={() => {
+              setOnlyKasimpasa(false);
+              setLimit(40);
+            }}
+            className={`px-3 py-1 rounded-full text-[12px] font-semibold whitespace-nowrap transition-colors ${
+              !onlyKasimpasa
+                ? "bg-white text-black font-extrabold"
+                : "bg-black/40 text-zinc-400 border border-white/10 hover:text-white"
+            }`}
+          >
+            Grup Tüm Maçlar
+          </button>
         </div>
       </div>
 
-      {/* Match Cards */}
+      {/* Maç Kartları */}
       {visible.length === 0 ? (
-        <div className="rounded-2xl bg-[#062052] border border-white/10 p-6 text-center text-xs text-slate-300">
-          Seçili filtrede maç bulunamadı.
+        <div className="ksk-card rounded-2xl p-6 text-center">
+          <p className="text-sm font-semibold text-zinc-400">
+            Bu dönemde kayıtlı müsabaka bulunamadı.
+          </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {visible.map((m) => (
-            <article
-              key={m.id}
-              className={`rounded-2xl border p-3.5 space-y-2.5 ${
-                m.is_kasimpasa_match
-                  ? "bg-gradient-to-br from-[#062052] to-[#092968] border-sky-400/30"
-                  : "bg-[#062052] border-white/10"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider">
-                <span className="text-sky-300">
-                  {m.category_code} • {m.round_label}
-                </span>
-                <span className="inline-flex items-center gap-1 text-slate-300 normal-case font-semibold">
-                  <Calendar className="w-3 h-3 text-sky-400" aria-hidden="true" />
-                  {formatMatchDateTime(m.scheduled_at)}
-                </span>
-              </div>
+        <ul className="space-y-3">
+          {visible.map((m) => {
+            const isCompleted =
+              (m.status === "COMPLETED" || m.status === "WALKOVER") &&
+              m.home_goals !== null &&
+              m.away_goals !== null;
+            const statusBadge = getMatchStatusBadge(m);
+            const homeKey = `${m.home_team_id}::${m.group_id}`;
+            const awayKey = `${m.away_team_id}::${m.group_id}`;
+            const isHomeFav = favSet.has(homeKey);
+            const isAwayFav = favSet.has(awayKey);
 
-              <button
-                type="button"
-                onClick={() => onSelectMatch(m)}
-                className="w-full flex items-center justify-between gap-2 text-left hover:bg-white/5 rounded-xl p-1 -m-1 transition-colors"
+            return (
+              <li
+                key={m.id}
+                className={`ksk-card rounded-2xl p-4 space-y-2.5 ${
+                  statusBadge.tone === "awaiting"
+                    ? "ring-1 ring-amber-400/30"
+                    : ""
+                }`}
               >
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p
-                    className={`text-xs font-extrabold truncate ${
-                      m.home_team_name.includes("Kasımpaşa")
-                        ? "text-sky-300"
-                        : "text-white"
-                    }`}
-                  >
-                    {m.home_team_name}
-                  </p>
-                  <p
-                    className={`text-xs font-extrabold truncate ${
-                      m.away_team_name.includes("Kasımpaşa")
-                        ? "text-sky-300"
-                        : "text-white"
-                    }`}
-                  >
-                    {m.away_team_name}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-brand text-base font-black text-white bg-[#011640] border border-white/15 rounded-xl px-3 py-1.5 tabular-nums">
-                    {m.status === "COMPLETED" && m.home_goals !== null
-                      ? `${m.home_goals} - ${m.away_goals}`
-                      : "VS"}
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <span className="font-bold text-sky-300 truncate">
+                    {formatFriendlyGroupTitle(m.category_name, m.group_name)}
+                    {m.round_label ? ` • ${m.round_label}` : ""}
                   </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isCompleted && statusBadge.tone !== "scheduled" && (
+                      <span className="rounded-full bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 text-[10px] font-bold text-amber-300 whitespace-nowrap shrink-0">
+                        {statusBadge.label}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 text-zinc-400">
+                      <Calendar className="w-3 h-3" aria-hidden="true" />
+                      <span>{formatMatchDateTime(m.scheduled_at)}</span>
+                    </span>
+                  </div>
                 </div>
-              </button>
 
-              {m.venue_name && <VenueLocationBar venueName={m.venue_name} />}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(m.home_team_id, m.group_id)}
+                      aria-pressed={isHomeFav}
+                      aria-label={`${m.home_team_name} favori`}
+                      className="p-0.5 shrink-0"
+                    >
+                      <Star
+                        className={`w-3.5 h-3.5 ${
+                          isHomeFav ? "fill-white text-white" : "text-zinc-600"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openTeamDetail(m.home_team_id, m.group_id)}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-white hover:text-sky-300 text-left min-w-0"
+                    >
+                      <img
+                        src={resolveTeamLogo(m.home_team_name)}
+                        onError={(e) => {
+                          if (
+                            e.currentTarget.src !==
+                            window.location.origin + APP_ICON_LOGO
+                          ) {
+                            e.currentTarget.src = APP_ICON_LOGO;
+                          }
+                        }}
+                        alt=""
+                        aria-hidden="true"
+                        className="w-5 h-5 rounded-md object-contain bg-[#141416] p-0.5 shrink-0"
+                      />
+                      <span className="truncate">{m.home_team_name}</span>
+                    </button>
+                  </div>
 
-              <div className="flex items-center justify-between pt-1 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => onSelectMatch(m)}
-                  className="text-[11px] font-bold text-sky-300 hover:text-white"
-                >
-                  {m.detail ? "Kadro, Goller & Detay →" : "Maç Detayı →"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openShare(buildMatchSharePayload(m))}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300 hover:text-white"
-                >
-                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  Paylaş
-                </button>
-              </div>
-            </article>
-          ))}
+                  {isCompleted ? (
+                    <span className="px-2.5 py-1 rounded-lg bg-[#0D2B6B] border border-white/20 text-white text-xs font-black tabular-nums shrink-0">
+                      {m.home_goals} - {m.away_goals}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-lg bg-black/50 border border-white/10 text-zinc-400 text-[12px] font-bold shrink-0">
+                      VS
+                    </span>
+                  )}
 
-          {filteredMatches.length > limit && (
-            <button
-              type="button"
-              onClick={() => setLimit((prev) => prev + 30)}
-              className="w-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 py-2.5 text-xs font-extrabold text-sky-200"
-            >
-              Daha Fazla Göster ({filteredMatches.length - limit} maç kaldı)
-            </button>
-          )}
-        </div>
+                  <div className="flex items-center justify-end gap-1.5 flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => openTeamDetail(m.away_team_id, m.group_id)}
+                      className="inline-flex items-center justify-end gap-1.5 text-xs font-bold text-white hover:text-sky-300 text-right min-w-0"
+                    >
+                      <span className="truncate">{m.away_team_name}</span>
+                      <img
+                        src={resolveTeamLogo(m.away_team_name)}
+                        onError={(e) => {
+                          if (
+                            e.currentTarget.src !==
+                            window.location.origin + APP_ICON_LOGO
+                          ) {
+                            e.currentTarget.src = APP_ICON_LOGO;
+                          }
+                        }}
+                        alt=""
+                        aria-hidden="true"
+                        className="w-5 h-5 rounded-md object-contain bg-[#141416] p-0.5 shrink-0"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(m.away_team_id, m.group_id)}
+                      aria-pressed={isAwayFav}
+                      aria-label={`${m.away_team_name} favori`}
+                      className="p-0.5 shrink-0"
+                    >
+                      <Star
+                        className={`w-3.5 h-3.5 ${
+                          isAwayFav ? "fill-white text-white" : "text-zinc-600"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {isCompleted && <MatchEventsBlock events={m.events} compact />}
+
+                {!isCompleted && m.venue_name && (
+                  <VenueLocationBar venueName={m.venue_name} />
+                )}
+
+                {canShareMatch(m) && (
+                  <div className="pt-1 flex justify-end">
+                    <ShareTriggerButton
+                      label="Paylaş"
+                      variant="ghost"
+                      ariaLabel={`${m.home_team_name} - ${m.away_team_name} maçını paylaş`}
+                      onClick={() => openShare(buildMatchSharePayload(m))}
+                    />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {filteredMatches.length > visible.length && (
+        <button
+          type="button"
+          onClick={() => setLimit((prev) => prev + 40)}
+          className="w-full rounded-xl bg-[#222224] hover:bg-[#2A2A2D] border border-white/15 py-3 text-xs font-bold text-white min-h-[44px]"
+        >
+          Daha Fazla Göster ({filteredMatches.length - visible.length} maç daha)
+        </button>
       )}
     </section>
   );
