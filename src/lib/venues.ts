@@ -23,50 +23,56 @@ interface VenueCatalogEntry {
 
 const VENUE_CATALOG: VenueCatalogEntry[] = [
   {
-    keywords: ["kemerburgaz", "kasımpaşa kemerburgaz"],
+    keywords: [
+      "kasımpaşa kemerburgaz",
+      "kasımpaşaspor kemerburgaz",
+      "kemerburgaz tesisleri",
+    ],
     fullName: "Kemerburgaz Tesisleri (Kulüp)",
-    mapQuery: "Kasımpaşa Kemerburgaz Tesisleri",
+    mapQuery:
+      "Kasımpaşa Spor Kulübü Kemerburgaz Tesisleri, Eyüpsultan, İstanbul",
     district: "Kemerburgaz / Eyüp / İstanbul",
     address:
       "Mimar Sinan Mah. Bahçeköy Cad. Çatal Çiftlik Sok. No:26 Kemerburgaz / Eyüp / İstanbul",
-    lat: 41.1586,
-    lng: 28.9125,
+    lat: 41.15667,
+    lng: 28.92139,
   },
   {
     keywords: ["dereağzı", "dereagzi", "lefter"],
     fullName: "Fenerbahçe Dereağzı Lefter Küçükandonyadis Tesisleri",
-    mapQuery: "Fenerbahçe Dereağzı Tesisleri",
+    mapQuery:
+      "Fenerbahçe Dereağzı Lefter Küçükandonyadis Tesisleri, Kadıköy, İstanbul",
     district: "Kadıköy / İstanbul",
     address: "Zühtüpaşa Mah., Dereağzı, Kadıköy / İstanbul",
-    lat: 40.9806,
-    lng: 29.0372,
+    lat: 40.98333,
+    lng: 29.03611,
   },
   {
     keywords: ["florya", "metin oktay"],
     fullName: "Galatasaray Florya Metin Oktay Tesisleri",
-    mapQuery: "Florya Metin Oktay Tesisleri",
+    mapQuery: "Florya Metin Oktay Tesisleri, Bakırköy, İstanbul",
     district: "Bakırköy / İstanbul",
     address: "Şenlikköy Mah., Florya, Bakırköy / İstanbul",
-    lat: 40.9746,
-    lng: 28.7955,
+    lat: 40.97477,
+    lng: 28.79957,
   },
   {
     keywords: ["fulya", "hakkı yeten", "hakki yeten"],
     fullName: "BJK Fulya Hakkı Yeten Tesisleri",
-    mapQuery: "BJK Fulya Hakkı Yeten Tesisleri",
+    mapQuery: "BJK Fulya Hakkı Yeten Tesisleri, Beşiktaş, İstanbul",
     district: "Beşiktaş / İstanbul",
     address: "Dikilitaş Mah., Hakkı Yeten Cad., Beşiktaş / İstanbul",
-    lat: 41.0558,
-    lng: 29.0019,
+    lat: 41.05294,
+    lng: 29.0013,
   },
   {
     keywords: ["vakıfköy", "vakifkoy", "orhan özselek"],
     fullName: "Bursaspor Vakıfköy Orhan Özselek Tesisleri",
-    mapQuery: "Vakıfköy Orhan Özselek Tesisleri",
+    mapQuery: "Bursaspor Vakıfköy Orhan Özselek Tesisleri, Yıldırım, Bursa",
     district: "Yıldırım / Bursa",
     address: "Vakıf Mah., Yıldırım / Bursa",
-    lat: 40.2141,
-    lng: 29.1187,
+    lat: 40.21432,
+    lng: 29.15846,
   },
 ];
 
@@ -79,10 +85,8 @@ function normalizeText(value: string): string {
 
 function buildMapUrls(query: string, lat?: number, lng?: number) {
   const encoded = encodeURIComponent(query);
-  const googleMapsUrl =
-    lat !== undefined && lng !== undefined
-      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${query} ${lat},${lng}`)}`
-      : `https://www.google.com/maps/search/?api=1&query=${encoded}`;
+  // Google Maps URLs expect either a place name/address OR lat,lng — never both concatenated.
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encoded}`;
   const appleMapsUrl =
     lat !== undefined && lng !== undefined
       ? `https://maps.apple.com/?q=${encoded}&ll=${lat},${lng}`

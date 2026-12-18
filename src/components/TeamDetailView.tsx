@@ -742,6 +742,9 @@ export function TeamDetailView({
               <div className="rounded-2xl bg-[#0D2B6B]/45 border border-sky-400/40 px-3 py-3 -mx-1 sm:mx-0 space-y-2.5 overflow-hidden">
                 <div className="flex items-center justify-between gap-2 text-[11.5px]">
                   <span className="font-extrabold text-sky-200 truncate">
+                    {focusedMatch.round_label
+                      ? `${focusedMatch.round_label} • `
+                      : ""}
                     {isCompleted
                       ? isWin
                         ? "Galibiyet • Seçilen Maç"
@@ -847,30 +850,35 @@ export function TeamDetailView({
             );
           })()}
 
-          {activeSquad.allMatches.length === 0 ? (
-            <p className="text-xs text-zinc-400 py-4 text-center">
-              Bu kategoride henüz maç kaydı yok.
-            </p>
-          ) : (
-            <ul className="space-y-2.5">
-              {activeSquad.allMatches.map((m) => {
-                const isCompleted =
-                  (m.status === "COMPLETED" || m.status === "WALKOVER") &&
-                  m.home_goals !== null &&
-                  m.away_goals !== null;
-                const statusBadge = getMatchStatusBadge(m);
-                const isHighlighted = focusedMatchId === m.id;
-                return (
-                  <li
-                    key={m.id}
-                    className={`rounded-xl p-3 border transition-colors ${
-                      isHighlighted
-                        ? "bg-[#0D2B6B]/40 border-sky-400/50"
-                        : statusBadge.tone === "awaiting"
+          {(() => {
+            const remainingMatches = focusedMatchId
+              ? activeSquad.allMatches.filter((m) => m.id !== focusedMatchId)
+              : activeSquad.allMatches;
+            if (activeSquad.allMatches.length === 0) {
+              return (
+                <p className="text-xs text-zinc-400 py-4 text-center">
+                  Bu kategoride henüz maç kaydı yok.
+                </p>
+              );
+            }
+            if (remainingMatches.length === 0) return null;
+            return (
+              <ul className="space-y-2.5">
+                {remainingMatches.map((m) => {
+                  const isCompleted =
+                    (m.status === "COMPLETED" || m.status === "WALKOVER") &&
+                    m.home_goals !== null &&
+                    m.away_goals !== null;
+                  const statusBadge = getMatchStatusBadge(m);
+                  return (
+                    <li
+                      key={m.id}
+                      className={`rounded-xl p-3 border transition-colors ${
+                        statusBadge.tone === "awaiting"
                           ? "bg-amber-500/[0.06] border-amber-400/25"
                           : "bg-black/35 border-white/10"
-                    }`}
-                  >
+                      }`}
+                    >
                     <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 mb-2">
                       <span>
                         {m.round_label ? `${m.round_label} • ` : ""}
@@ -963,11 +971,12 @@ export function TeamDetailView({
                     {m.venue_name && (
                       <VenueLocationBar venueName={m.venue_name} />
                     )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+          })()}
         </div>
       )}
 
