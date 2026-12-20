@@ -10,6 +10,7 @@
     "sync:tff": "python pipeline/scrape_tff.py"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "framer-motion": "^12.6.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",

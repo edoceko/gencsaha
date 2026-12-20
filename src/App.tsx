@@ -12,6 +12,7 @@ import { ShareSheetModal } from "./components/ShareSheetModal";
 import { SplashScreen } from "./components/SplashScreen";
 import { TeamCard } from "./components/TeamCard";
 import { TeamDetailView } from "./components/TeamDetailView";
+import { VisitCounterBadge } from "./components/VisitCounterBadge";
 import { buildTeamCardData } from "./lib/selectors";
 import { useAppStore } from "./store/useAppStore";
 
@@ -274,6 +275,9 @@ export default function App() {
               <p className="text-[11px] text-zinc-500">
                 Veri kaynağı: TFF Resmi Gelişim Ligleri (tff.org)
               </p>
+              <div className="pt-1 flex justify-center">
+                <VisitCounterBadge />
+              </div>
             </div>
           </footer>
         </main>

@@ -1,0 +1,119 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Project: GençSaha (gencsaha-64d5d) — Public SPA
+// Authentication: None (public anonymous visit counter only; NO PII stored)
+//
+// Collection: stats
+// Document ID: visits (single allowed document; all other IDs denied)
+// Fields:
+//   - count: int (required, >= 1; must be 1 on create, resource.data.count + 1 on update)
+//   - updatedAt: timestamp (required; must equal request.time via serverTimestamp())
+//
+// All other collections, documents, and subcollections are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the caller is authenticated (reserved for future authenticated paths)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the caller owns the resource by document ID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify uid has not been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate only allowed fields exist (blocks schema pollution)
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate the document contains an exact set of fields
+    function hasExactFields(fields) {
+      return hasRequiredFields(fields) && hasOnlyAllowedFields(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    // Validate canonical schema and types for /stats/visits
+    function isValidVisitsDoc(data) {
+      return hasExactFields(['count', 'updatedAt']) &&
+             data.count is int &&
+             data.count >= 1 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
+    }
+
+    // Validate initial creation of /stats/visits (must start at count == 1)
+    function isValidVisitsCreate() {
+      return isValidVisitsDoc(request.resource.data) &&
+             request.resource.data.count == 1;
+    }
+
+    // Validate atomic +1 increment on /stats/visits
+    function isValidVisitsUpdate() {
+      return isValidVisitsDoc(request.resource.data) &&
+             'count' in resource.data &&
+             resource.data.count is int &&
+             resource.data.count >= 0 &&
+             request.resource.data.count == resource.data.count + 1;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Explicitly deny collection-level listing on /stats and any other doc ID
+    match /stats/{docId} {
+      allow list: if false;
+      allow get, create, update, delete: if false;
+    }
+
+    // Single public visit counter document (no PII)
+    match /stats/visits {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isValidVisitsCreate();
+      allow update: if isValidVisitsUpdate();
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny — All other collections, documents & subcollections
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
