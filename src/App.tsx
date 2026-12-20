@@ -47,8 +47,19 @@ export default function App() {
   const clearFavorites = useAppStore((s) => s.clearFavorites);
   const openTeamDetail = useAppStore((s) => s.openTeamDetail);
   const closeTeamDetail = useAppStore((s) => s.closeTeamDetail);
+  const initHistoryNavigation = useAppStore((s) => s.initHistoryNavigation);
+  const syncFromHistoryState = useAppStore((s) => s.syncFromHistoryState);
 
   const [showSplash, setShowSplash] = useState(() => !hasSeenSplashInSession());
+
+  useEffect(() => {
+    initHistoryNavigation();
+    const handlePopState = (event: PopStateEvent) => {
+      syncFromHistoryState(event.state);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [initHistoryNavigation, syncFromHistoryState]);
 
   useEffect(() => {
     void loadSnapshot();

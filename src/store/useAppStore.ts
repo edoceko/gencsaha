@@ -38,6 +38,86 @@ interface PersistedNavState {
   selectedTeamRef: SelectedTeamRef | null;
 }
 
+interface HistoryNavState extends PersistedNavState {
+  gencsahaNav: true;
+  navIndex: number;
+}
+
+function sanitizeSelectedTeamRef(raw: unknown): SelectedTeamRef | null {
+  if (!raw || typeof raw !== "object") return null;
+  const ref = raw as Partial<SelectedTeamRef>;
+  if (typeof ref.teamId !== "string" || ref.teamId.length === 0) return null;
+  return {
+    teamId: ref.teamId,
+    groupId: typeof ref.groupId === "string" ? ref.groupId : undefined,
+    initialSubTab:
+      ref.initialSubTab && VALID_SUB_TABS.includes(ref.initialSubTab)
+        ? ref.initialSubTab
+        : undefined,
+    highlightMatchId:
+      typeof ref.highlightMatchId === "string"
+        ? ref.highlightMatchId
+        : undefined,
+  };
+}
+
+function getCurrentHistoryNavState(): HistoryNavState | null {
+  try {
+    const st = window.history.state as Partial<HistoryNavState> | null;
+    if (st && st.gencsahaNav === true && typeof st.navIndex === "number") {
+      return {
+        gencsahaNav: true,
+        navIndex: st.navIndex,
+        bottomTab:
+          st.bottomTab && VALID_BOTTOM_TABS.includes(st.bottomTab)
+            ? st.bottomTab
+            : "HOME",
+        selectedTeamRef: sanitizeSelectedTeamRef(st.selectedTeamRef),
+      };
+    }
+  } catch {
+    // Ignore history access errors
+  }
+  return null;
+}
+
+function pushHistoryNav(
+  bottomTab: BottomNavTab,
+  selectedTeamRef: SelectedTeamRef | null
+): void {
+  try {
+    const cur = getCurrentHistoryNavState();
+    const nextState: HistoryNavState = {
+      gencsahaNav: true,
+      navIndex: (cur?.navIndex ?? 0) + 1,
+      bottomTab,
+      selectedTeamRef,
+    };
+    window.history.pushState(nextState, "");
+  } catch {
+    // Ignore history errors
+  }
+}
+
+function replaceHistoryNav(
+  bottomTab: BottomNavTab,
+  selectedTeamRef: SelectedTeamRef | null,
+  navIndexOverride?: number
+): void {
+  try {
+    const cur = getCurrentHistoryNavState();
+    const nextState: HistoryNavState = {
+      gencsahaNav: true,
+      navIndex: navIndexOverride ?? cur?.navIndex ?? 0,
+      bottomTab,
+      selectedTeamRef,
+    };
+    window.history.replaceState(nextState, "");
+  } catch {
+    // Ignore history errors
+  }
+}
+
 function loadSavedNavState(): PersistedNavState {
   try {
     const raw = sessionStorage.getItem(NAV_STATE_STORAGE_KEY);
@@ -177,6 +257,8 @@ interface AppState {
     highlightMatchId?: string;
   }) => void;
   closeTeamDetail: () => void;
+  initHistoryNavigation: () => void;
+  syncFromHistoryState: (rawState: unknown) => void;
   openShare: (payload: SharePayload) => void;
   closeShare: () => void;
 }
@@ -295,6 +377,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setBottomTab: (bottomTab) => {
+    const cur = get();
+    if (cur.bottomTab === bottomTab && cur.selectedTeamRef === null) return;
+    pushHistoryNav(bottomTab, null);
     persistNavState({ bottomTab, selectedTeamRef: null });
     set({ bottomTab, selectedTeamRef: null });
   },
@@ -361,7 +446,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       initialSubTab: options?.initialSubTab,
       highlightMatchId: options?.highlightMatchId,
     };
-    persistNavState({ bottomTab: get().bottomTab, selectedTeamRef });
+    const bottomTab = get().bottomTab;
+    pushHistoryNav(bottomTab, selectedTeamRef);
+    persistNavState({ bottomTab, selectedTeamRef });
     set({ selectedTeamRef });
     window.scrollTo({ top: 0, behavior: "smooth" });
   },
@@ -375,13 +462,64 @@ export const useAppStore = create<AppState>((set, get) => ({
       highlightMatchId:
         "highlightMatchId" in patch ? patch.highlightMatchId : undefined,
     };
-    persistNavState({ bottomTab: get().bottomTab, selectedTeamRef });
+    const bottomTab = get().bottomTab;
+    replaceHistoryNav(bottomTab, selectedTeamRef);
+    persistNavState({ bottomTab, selectedTeamRef });
     set({ selectedTeamRef });
   },
 
   closeTeamDetail: () => {
-    persistNavState({ bottomTab: get().bottomTab, selectedTeamRef: null });
+    const curHistory = getCurrentHistoryNavState();
+    if (curHistory && curHistory.navIndex > 0) {
+      window.history.back();
+      return;
+    }
+    const bottomTab = get().bottomTab;
+    replaceHistoryNav(bottomTab, null, 0);
+    persistNavState({ bottomTab, selectedTeamRef: null });
     set({ selectedTeamRef: null });
+  },
+
+  initHistoryNavigation: () => {
+    const existing = getCurrentHistoryNavState();
+    if (existing) {
+      persistNavState({
+        bottomTab: existing.bottomTab,
+        selectedTeamRef: existing.selectedTeamRef,
+      });
+      set({
+        bottomTab: existing.bottomTab,
+        selectedTeamRef: existing.selectedTeamRef,
+      });
+      return;
+    }
+
+    const { bottomTab, selectedTeamRef } = get();
+    if (selectedTeamRef) {
+      replaceHistoryNav(bottomTab, null, 0);
+      pushHistoryNav(bottomTab, selectedTeamRef);
+    } else if (bottomTab !== "HOME") {
+      replaceHistoryNav("HOME", null, 0);
+      pushHistoryNav(bottomTab, null);
+    } else {
+      replaceHistoryNav("HOME", null, 0);
+    }
+  },
+
+  syncFromHistoryState: (rawState) => {
+    const st = rawState as Partial<HistoryNavState> | null;
+    if (st && st.gencsahaNav === true) {
+      const bottomTab =
+        st.bottomTab && VALID_BOTTOM_TABS.includes(st.bottomTab)
+          ? st.bottomTab
+          : "HOME";
+      const selectedTeamRef = sanitizeSelectedTeamRef(st.selectedTeamRef);
+      persistNavState({ bottomTab, selectedTeamRef });
+      set({ bottomTab, selectedTeamRef, activeShare: null });
+      return;
+    }
+    persistNavState({ bottomTab: "HOME", selectedTeamRef: null });
+    set({ bottomTab: "HOME", selectedTeamRef: null, activeShare: null });
   },
 
   openShare: (activeShare) => set({ activeShare }),
