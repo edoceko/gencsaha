@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { RotateCcw, Trash2 } from "lucide-react";
+import { MessageSquarePlus, RotateCcw, Trash2 } from "lucide-react";
 import { BottomNav } from "./components/BottomNav";
+import { FeedbackModal } from "./components/FeedbackModal";
 import { FixtureTabView } from "./components/FixtureTabView";
 import { HeaderBar } from "./components/HeaderBar";
 import { HomeFeedView } from "./components/HomeFeedView";
@@ -51,6 +52,7 @@ export default function App() {
   const syncFromHistoryState = useAppStore((s) => s.syncFromHistoryState);
 
   const [showSplash, setShowSplash] = useState(() => !hasSeenSplashInSession());
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   useEffect(() => {
     initHistoryNavigation();
@@ -93,6 +95,23 @@ export default function App() {
   const activeViewKey = selectedTeamRef
     ? `detail-${selectedTeamRef.teamId}`
     : bottomTab;
+
+  const feedbackScreenContext = useMemo(() => {
+    if (selectedTeamRef) {
+      const teamName =
+        snapshot?.teams.find((t) => t.id === selectedTeamRef.teamId)?.name ??
+        selectedTeamRef.teamId;
+      const sub = selectedTeamRef.initialSubTab ?? "OVERVIEW";
+      return `Takım Detayı: ${teamName} (${sub})`;
+    }
+    const labels: Record<typeof bottomTab, string> = {
+      HOME: "Ana Sayfa",
+      FAVORITES: "Favoriler",
+      SEARCH: "Arama",
+      FIXTURE: "Fikstür",
+    };
+    return labels[bottomTab];
+  }, [bottomTab, selectedTeamRef, snapshot]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -239,18 +258,33 @@ export default function App() {
             </motion.div>
           </AnimatePresence>
 
-          <footer className="pt-4 pb-2 text-center border-t border-white/10 space-y-1">
-            <p className="text-[12px] font-medium text-zinc-400">
-              Genç Saha • Kasımpaşa SK Altyapı • EdoDzeko
-            </p>
-            <p className="text-[11px] text-zinc-500">
-              Veri kaynağı: TFF Resmi Gelişim Ligleri (tff.org)
-            </p>
+          <footer className="pt-4 pb-2 text-center border-t border-white/10 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setFeedbackOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0D2B6B]/70 hover:bg-[#0D2B6B] border border-sky-400/35 px-4 py-2 text-xs font-bold text-sky-100 transition-colors min-h-[38px]"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+              <span>Öneri / Hata Bildir</span>
+            </button>
+            <div className="space-y-0.5">
+              <p className="text-[12px] font-medium text-zinc-400">
+                Genç Saha • Kasımpaşa SK Altyapı • EdoDzeko
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Veri kaynağı: TFF Resmi Gelişim Ligleri (tff.org)
+              </p>
+            </div>
           </footer>
         </main>
 
         <BottomNav activeTab={bottomTab} onSelect={setBottomTab} />
         <ShareSheetModal />
+        <FeedbackModal
+          open={feedbackOpen}
+          screenContext={feedbackScreenContext}
+          onClose={() => setFeedbackOpen(false)}
+        />
       </div>
     </MotionConfig>
   );

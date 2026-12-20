@@ -69,9 +69,181 @@ const TFF_HEADERS: Record<string, string> = {
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Cache-Control",
 };
+
+interface WorkerEnv {
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
+}
+
+const ALLOWED_FEEDBACK_ORIGINS = [
+  "https://gencsaha.web.app",
+  "https://gencsaha-64d5d.web.app",
+  "http://localhost:",
+  "http://127.0.0.1:",
+];
+
+const FEEDBACK_CATEGORIES: Record<string, string> = {
+  BUG: "🐞 Hata Bildirimi",
+  FEATURE: "💡 Yeni Özellik Önerisi",
+  DATA: "⚽ Skor / Saha Düzeltme",
+  OTHER: "💬 Diğer",
+};
+
+function escapeTelegramHtml(input: string): string {
+  return input
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+async function handleFeedbackRequest(
+  request: Request,
+  env: WorkerEnv,
+  ctx: ExecutionContext
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return jsonResponse({ ok: false, error: "Yalnızca POST desteklenir." }, 405);
+  }
+
+  const origin = request.headers.get("Origin") ?? "";
+  const isAllowedOrigin =
+    origin.length === 0 ||
+    ALLOWED_FEEDBACK_ORIGINS.some((prefix) => origin.startsWith(prefix));
+  if (!isAllowedOrigin) {
+    return jsonResponse({ ok: false, error: "Yetkisiz kaynak." }, 403);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: "Geçersiz istek gövdesi." }, 400);
+  }
+
+  // Honeypot field: bots fill hidden fields; return silent success without notifying
+  if (typeof body.website === "string" && body.website.trim().length > 0) {
+    return jsonResponse({ ok: true });
+  }
+
+  const rawCategory =
+    typeof body.category === "string" ? body.category.trim().toUpperCase() : "OTHER";
+  const categoryLabel =
+    FEEDBACK_CATEGORIES[rawCategory] ?? FEEDBACK_CATEGORIES.OTHER;
+
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (message.length < 8) {
+    return jsonResponse(
+      { ok: false, error: "Lütfen en az 8 karakterlik bir mesaj yazın." },
+      400
+    );
+  }
+  if (message.length > 1000) {
+    return jsonResponse(
+      { ok: false, error: "Mesaj en fazla 1000 karakter olabilir." },
+      400
+    );
+  }
+
+  const contact =
+    typeof body.contact === "string" ? body.contact.trim().slice(0, 120) : "";
+  const screenContext =
+    typeof body.context === "string" ? body.context.trim().slice(0, 160) : "";
+
+  // Lightweight per-IP cooldown (30s) via Cloudflare Edge Cache ($0, no KV needed)
+  const ip =
+    request.headers.get("CF-Connecting-IP") ||
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "unknown";
+  const rlKey = new Request(
+    `https://gencsaha-rl.internal/feedback/${encodeURIComponent(ip)}`,
+    { method: "GET" }
+  );
+  const edgeCache = caches.default;
+  const recentHit = await edgeCache.match(rlKey);
+  if (recentHit) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: "Çok hızlı gönderim yapıldı. Lütfen 30 saniye sonra tekrar deneyin.",
+      },
+      429
+    );
+  }
+
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
+  const chatId = env.TELEGRAM_CHAT_ID?.trim();
+  if (!botToken || !chatId) {
+    return jsonResponse(
+      { ok: false, error: "Geri bildirim servisi henüz yapılandırılmadı." },
+      503
+    );
+  }
+
+  const trTime = new Intl.DateTimeFormat("tr-TR", {
+    timeZone: "Europe/Istanbul",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date());
+
+  const lines = [
+    `<b>📩 GençSaha • ${escapeTelegramHtml(categoryLabel)}</b>`,
+    "",
+    escapeTelegramHtml(message),
+    "",
+    `📍 <b>Ekran:</b> ${escapeTelegramHtml(screenContext || "Belirtilmedi")}`,
+    `📞 <b>İletişim:</b> ${escapeTelegramHtml(contact || "Anonim")}`,
+    `🕒 ${escapeTelegramHtml(trTime)}`,
+  ];
+
+  const tgResp = await fetch(
+    `https://api.telegram.org/bot${botToken}/sendMessage`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: lines.join("\n"),
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      }),
+    }
+  );
+
+  if (!tgResp.ok) {
+    return jsonResponse(
+      { ok: false, error: "Mesaj iletilemedi. Lütfen daha sonra tekrar deneyin." },
+      502
+    );
+  }
+
+  ctx.waitUntil(
+    edgeCache.put(
+      rlKey,
+      new Response("1", {
+        headers: { "Cache-Control": "public, max-age=30, s-maxage=30" },
+      })
+    )
+  );
+
+  return jsonResponse({ ok: true });
+}
 
 export interface LiveMatchPatch {
   tff_match_id: string;
@@ -385,7 +557,7 @@ function buildFetchTargets(weeksParam: string | null): FetchTarget[] {
 export default {
   async fetch(
     request: Request,
-    _env: unknown,
+    env: WorkerEnv,
     ctx: ExecutionContext
   ): Promise<Response> {
     if (request.method === "OPTIONS") {
@@ -403,6 +575,10 @@ export default {
           },
         }
       );
+    }
+
+    if (url.pathname === "/api/feedback") {
+      return handleFeedbackRequest(request, env, ctx);
     }
 
     if (url.pathname !== "/api/live") {

@@ -44,6 +44,18 @@ export function getLiveApiUrl(): string {
   return (envUrl && envUrl.trim()) || DEFAULT_LIVE_API_URL;
 }
 
+export function getFeedbackApiUrl(): string {
+  const liveUrl = getLiveApiUrl();
+  try {
+    const parsed = new URL(liveUrl);
+    parsed.pathname = "/api/feedback";
+    parsed.search = "";
+    return parsed.toString();
+  } catch {
+    return "https://gencsaha-live-api.gencsaha-live-api.workers.dev/api/feedback";
+  }
+}
+
 /**
  * Picks up to 2 active weeks per category that have recently played
  * ("Sonuç Bekleniyor") or imminent matches, so the Worker only fetches
