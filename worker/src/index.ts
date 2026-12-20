@@ -78,12 +78,19 @@ interface WorkerEnv {
   TELEGRAM_CHAT_ID?: string;
 }
 
-const ALLOWED_FEEDBACK_ORIGINS = [
+const ALLOWED_FEEDBACK_ORIGINS = new Set([
   "https://gencsaha.web.app",
   "https://gencsaha-64d5d.web.app",
-  "http://localhost:",
-  "http://127.0.0.1:",
-];
+]);
+
+function isAllowedFeedbackOrigin(origin: string): boolean {
+  if (!origin) return false;
+  if (ALLOWED_FEEDBACK_ORIGINS.has(origin)) return true;
+  return (
+    origin.startsWith("http://localhost:") ||
+    origin.startsWith("http://127.0.0.1:")
+  );
+}
 
 const FEEDBACK_CATEGORIES: Record<string, string> = {
   BUG: "🐞 Hata Bildirimi",
@@ -92,6 +99,14 @@ const FEEDBACK_CATEGORIES: Record<string, string> = {
   OTHER: "💬 Diğer",
 };
 
+function sanitizeUserText(input: string): string {
+  // Strip ASCII control chars (keep \n and \t) and defang URLs so Telegram never renders clickable phishing links
+  return input
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/https?:\/\//gi, (m) => m.replace("://", "[:]//"))
+    .replace(/\b(t\.me|wa\.me|bit\.ly)\//gi, (m) => m.replace(".", "[.]"));
+}
+
 function escapeTelegramHtml(input: string): string {
   return input
     .replace(/&/g, "&amp;")
@@ -99,15 +114,21 @@ function escapeTelegramHtml(input: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...CORS_HEADERS,
-    },
-  });
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  originOverride?: string
+): Response {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...CORS_HEADERS,
+  };
+  if (originOverride) {
+    headers["Access-Control-Allow-Origin"] = originOverride;
+    headers["Vary"] = "Origin";
+  }
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 async function handleFeedbackRequest(
@@ -120,23 +141,50 @@ async function handleFeedbackRequest(
   }
 
   const origin = request.headers.get("Origin") ?? "";
-  const isAllowedOrigin =
-    origin.length === 0 ||
-    ALLOWED_FEEDBACK_ORIGINS.some((prefix) => origin.startsWith(prefix));
-  if (!isAllowedOrigin) {
+  if (!isAllowedFeedbackOrigin(origin)) {
     return jsonResponse({ ok: false, error: "Yetkisiz kaynak." }, 403);
+  }
+
+  const contentType = request.headers.get("Content-Type") ?? "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return jsonResponse(
+      { ok: false, error: "Geçersiz içerik türü." },
+      415,
+      origin
+    );
+  }
+
+  const contentLength = Number(request.headers.get("Content-Length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return jsonResponse(
+      { ok: false, error: "İstek boyutu çok büyük." },
+      413,
+      origin
+    );
   }
 
   let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    const rawText = await request.text();
+    if (rawText.length > 4096) {
+      return jsonResponse(
+        { ok: false, error: "İstek boyutu çok büyük." },
+        413,
+        origin
+      );
+    }
+    body = JSON.parse(rawText) as Record<string, unknown>;
   } catch {
-    return jsonResponse({ ok: false, error: "Geçersiz istek gövdesi." }, 400);
+    return jsonResponse(
+      { ok: false, error: "Geçersiz istek gövdesi." },
+      400,
+      origin
+    );
   }
 
   // Honeypot field: bots fill hidden fields; return silent success without notifying
   if (typeof body.website === "string" && body.website.trim().length > 0) {
-    return jsonResponse({ ok: true });
+    return jsonResponse({ ok: true }, 200, origin);
   }
 
   const rawCategory =
@@ -144,43 +192,72 @@ async function handleFeedbackRequest(
   const categoryLabel =
     FEEDBACK_CATEGORIES[rawCategory] ?? FEEDBACK_CATEGORIES.OTHER;
 
-  const message = typeof body.message === "string" ? body.message.trim() : "";
+  const message =
+    typeof body.message === "string"
+      ? sanitizeUserText(body.message.trim())
+      : "";
   if (message.length < 8) {
     return jsonResponse(
       { ok: false, error: "Lütfen en az 8 karakterlik bir mesaj yazın." },
-      400
+      400,
+      origin
     );
   }
   if (message.length > 1000) {
     return jsonResponse(
       { ok: false, error: "Mesaj en fazla 1000 karakter olabilir." },
-      400
+      400,
+      origin
     );
   }
 
   const contact =
-    typeof body.contact === "string" ? body.contact.trim().slice(0, 120) : "";
+    typeof body.contact === "string"
+      ? sanitizeUserText(body.contact.trim().slice(0, 120))
+      : "";
   const screenContext =
-    typeof body.context === "string" ? body.context.trim().slice(0, 160) : "";
+    typeof body.context === "string"
+      ? sanitizeUserText(body.context.trim().slice(0, 160))
+      : "";
 
-  // Lightweight per-IP cooldown (30s) via Cloudflare Edge Cache ($0, no KV needed)
+  // Dual rate limit via Cloudflare Edge Cache ($0, no KV needed):
+  // 1) Per-IP cooldown: 5 minutes (300s)
+  // 2) Global burst cap: max 1 message per 10s to prevent rotating-IP floods
   const ip =
     request.headers.get("CF-Connecting-IP") ||
     request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
     "unknown";
-  const rlKey = new Request(
-    `https://gencsaha-rl.internal/feedback/${encodeURIComponent(ip)}`,
+  const edgeCache = caches.default;
+  const ipRlKey = new Request(
+    `https://gencsaha-rl.internal/feedback/ip/${encodeURIComponent(ip)}`,
     { method: "GET" }
   );
-  const edgeCache = caches.default;
-  const recentHit = await edgeCache.match(rlKey);
-  if (recentHit) {
+  const globalRlKey = new Request(
+    "https://gencsaha-rl.internal/feedback/global",
+    { method: "GET" }
+  );
+  const [ipHit, globalHit] = await Promise.all([
+    edgeCache.match(ipRlKey),
+    edgeCache.match(globalRlKey),
+  ]);
+  if (ipHit) {
     return jsonResponse(
       {
         ok: false,
-        error: "Çok hızlı gönderim yapıldı. Lütfen 30 saniye sonra tekrar deneyin.",
+        error: "Yeni bir mesaj göndermek için lütfen 5 dakika bekleyin.",
       },
-      429
+      429,
+      origin
+    );
+  }
+  if (globalHit) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: "Sistem şu an yoğun. Lütfen birkaç saniye sonra tekrar deneyin.",
+      },
+      429,
+      origin
     );
   }
 
@@ -189,7 +266,8 @@ async function handleFeedbackRequest(
   if (!botToken || !chatId) {
     return jsonResponse(
       { ok: false, error: "Geri bildirim servisi henüz yapılandırılmadı." },
-      503
+      503,
+      origin
     );
   }
 
@@ -229,20 +307,29 @@ async function handleFeedbackRequest(
   if (!tgResp.ok) {
     return jsonResponse(
       { ok: false, error: "Mesaj iletilemedi. Lütfen daha sonra tekrar deneyin." },
-      502
+      502,
+      origin
     );
   }
 
   ctx.waitUntil(
-    edgeCache.put(
-      rlKey,
-      new Response("1", {
-        headers: { "Cache-Control": "public, max-age=30, s-maxage=30" },
-      })
-    )
+    Promise.all([
+      edgeCache.put(
+        ipRlKey,
+        new Response("1", {
+          headers: { "Cache-Control": "public, max-age=300, s-maxage=300" },
+        })
+      ),
+      edgeCache.put(
+        globalRlKey,
+        new Response("1", {
+          headers: { "Cache-Control": "public, max-age=10, s-maxage=10" },
+        })
+      ),
+    ])
   );
 
-  return jsonResponse({ ok: true });
+  return jsonResponse({ ok: true }, 200, origin);
 }
 
 export interface LiveMatchPatch {
