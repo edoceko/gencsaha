@@ -365,7 +365,10 @@ export function FixtureTabView({ snapshot }: FixtureTabViewProps) {
                 {isCompleted && <MatchEventsBlock events={m.events} compact />}
 
                 {!isCompleted && m.venue_name && (
-                  <VenueLocationBar venueName={m.venue_name} />
+                  <VenueLocationBar
+                    venueName={m.venue_name}
+                    showMapLinks={statusBadge.tone === "scheduled"}
+                  />
                 )}
 
                 {canShareMatch(m) && (

@@ -832,7 +832,12 @@ export function TeamDetailView({
                 )}
 
                 {focusedMatch.venue_name && (
-                  <VenueLocationBar venueName={focusedMatch.venue_name} />
+                  <VenueLocationBar
+                    venueName={focusedMatch.venue_name}
+                    showMapLinks={
+                      getMatchStatusBadge(focusedMatch).tone === "scheduled"
+                    }
+                  />
                 )}
 
                 {canShareMatch(focusedMatch) && (
@@ -969,7 +974,10 @@ export function TeamDetailView({
                     )}
 
                     {m.venue_name && (
-                      <VenueLocationBar venueName={m.venue_name} />
+                      <VenueLocationBar
+                        venueName={m.venue_name}
+                        showMapLinks={statusBadge.tone === "scheduled"}
+                      />
                     )}
                     </li>
                   );

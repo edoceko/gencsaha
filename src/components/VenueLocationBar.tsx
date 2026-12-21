@@ -4,12 +4,14 @@ import { resolveVenueInfo } from "../lib/venues";
 interface VenueLocationBarProps {
   venueName: string | null | undefined;
   showFullAddress?: boolean;
+  showMapLinks?: boolean;
   className?: string;
 }
 
 export function VenueLocationBar({
   venueName,
   showFullAddress = true,
+  showMapLinks = true,
   className = "",
 }: VenueLocationBarProps) {
   const venue = resolveVenueInfo(venueName);
@@ -49,11 +51,12 @@ export function VenueLocationBar({
         </div>
       </div>
 
-      <div
-        className="flex flex-wrap items-center gap-1.5 pl-5"
-        role="group"
-        aria-label={`${venue.fullName} yol tarifi uygulamaları`}
-      >
+      {showMapLinks && (
+        <div
+          className="flex flex-wrap items-center gap-1.5 pl-5"
+          role="group"
+          aria-label={`${venue.fullName} yol tarifi uygulamaları`}
+        >
         <a
           href={venue.googleMapsUrl}
           target="_blank"
@@ -126,7 +129,8 @@ export function VenueLocationBar({
           </svg>
           <span>Yandex</span>
         </a>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

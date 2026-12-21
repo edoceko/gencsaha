@@ -2,6 +2,7 @@ import { Calendar, ChevronRight, Clock, Star, Trophy } from "lucide-react";
 import {
   formatFriendlyGroupTitle,
   formatMatchDateTime,
+  getMatchStatusBadge,
   type TeamCardData,
 } from "../lib/selectors";
 import { buildMatchSharePayload, canShareMatch } from "../lib/share";
@@ -235,7 +236,12 @@ export function TeamCard({
               )}
             </div>
             {nextMatch.venue_name && (
-              <VenueLocationBar venueName={nextMatch.venue_name} />
+              <VenueLocationBar
+                venueName={nextMatch.venue_name}
+                showMapLinks={
+                  getMatchStatusBadge(nextMatch).tone === "scheduled"
+                }
+              />
             )}
           </div>
         ) : (
