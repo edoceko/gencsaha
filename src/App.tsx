@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { MessageSquarePlus, RotateCcw, Trash2 } from "lucide-react";
+import { RotateCcw, Trash2 } from "lucide-react";
 import { BottomNav } from "./components/BottomNav";
 import { FeedbackModal } from "./components/FeedbackModal";
 import { FixtureTabView } from "./components/FixtureTabView";
@@ -134,7 +134,10 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="max-w-md mx-auto min-h-screen bg-[#000000] relative pb-24 text-white">
-        <HeaderBar snapshot={snapshot} />
+        <HeaderBar
+          snapshot={snapshot}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+        />
         <PullToRefresh
           onRefresh={() => loadSnapshot({ forceRevalidate: true })}
           snapshotGeneratedAt={snapshot?.generated_at}
@@ -259,25 +262,15 @@ export default function App() {
             </motion.div>
           </AnimatePresence>
 
-          <footer className="pt-4 pb-2 text-center border-t border-white/10 space-y-2.5">
-            <button
-              type="button"
-              onClick={() => setFeedbackOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0D2B6B]/70 hover:bg-[#0D2B6B] border border-sky-400/35 px-4 py-2 text-xs font-bold text-sky-100 transition-colors min-h-[38px]"
-            >
-              <MessageSquarePlus className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
-              <span>Öneri / Hata Bildir</span>
-            </button>
-            <div className="space-y-0.5">
-              <p className="text-[12px] font-medium text-zinc-400">
-                Genç Saha • Kasımpaşa SK Altyapı • EdoDzeko
-              </p>
-              <p className="text-[11px] text-zinc-500">
-                Veri kaynağı: TFF Resmi Gelişim Ligleri (tff.org)
-              </p>
-              <div className="pt-1 flex justify-center">
-                <VisitCounterBadge />
-              </div>
+          <footer className="pt-4 pb-2 text-center border-t border-white/10 space-y-0.5">
+            <p className="text-[12px] font-medium text-zinc-400">
+              Genç Saha • Kasımpaşa SK Altyapı • EdoDzeko
+            </p>
+            <p className="text-[11px] text-zinc-500">
+              Veri kaynağı: TFF Resmi Gelişim Ligleri (tff.org)
+            </p>
+            <div className="pt-1 flex justify-center">
+              <VisitCounterBadge />
             </div>
           </footer>
         </main>

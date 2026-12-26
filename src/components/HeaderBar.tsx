@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { motion, useMotionValueEvent, useScroll } from "framer-motion";
-import { Bell, ChevronRight, X } from "lucide-react";
+import { Bell, ChevronRight, MessageSquarePlus, X } from "lucide-react";
 import {
   formatFriendlyGroupTitle,
   formatMatchDateTime,
@@ -16,11 +16,14 @@ import {
 
 interface HeaderBarProps {
   snapshot: DatasetSnapshot | null;
+  onOpenFeedback: () => void;
 }
 
-export function HeaderBar({ snapshot }: HeaderBarProps) {
+export function HeaderBar({ snapshot, onOpenFeedback }: HeaderBarProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [hidden, setHidden] = useState(false);
+  const hiddenRef = useRef(false);
+  const anchorYRef = useRef(0);
   const { scrollY } = useScroll();
   const favoriteKeys = useAppStore((s) => s.favoriteKeys);
   const notificationsRead = useAppStore((s) => s.notificationsRead);
@@ -29,11 +32,31 @@ export function HeaderBar({ snapshot }: HeaderBarProps) {
   const openTeamDetail = useAppStore((s) => s.openTeamDetail);
 
   useMotionValueEvent(scrollY, "change", (latest) => {
-    const previous = scrollY.getPrevious() ?? 0;
-    if (latest > previous && latest > 80) {
-      setHidden(true);
-    } else if (latest < previous) {
-      setHidden(false);
+    if (latest <= 64) {
+      anchorYRef.current = latest;
+      if (hiddenRef.current) {
+        hiddenRef.current = false;
+        setHidden(false);
+      }
+      return;
+    }
+
+    if (!hiddenRef.current) {
+      if (latest < anchorYRef.current) {
+        anchorYRef.current = latest;
+      } else if (latest - anchorYRef.current > 12 && latest > 80) {
+        hiddenRef.current = true;
+        anchorYRef.current = latest;
+        setHidden(true);
+      }
+    } else {
+      if (latest > anchorYRef.current) {
+        anchorYRef.current = latest;
+      } else if (anchorYRef.current - latest > 10) {
+        hiddenRef.current = false;
+        anchorYRef.current = latest;
+        setHidden(false);
+      }
     }
   });
 
@@ -124,23 +147,41 @@ export function HeaderBar({ snapshot }: HeaderBarProps) {
           </div>
         </motion.button>
 
-        {/* Sağ Taraf: Bildirim Zili */}
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.94 }}
-          onClick={handleOpenNotifications}
-          aria-label="Bildirimler ve yaklaşan Kasımpaşa maçları"
-          className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/10 text-white transition-colors shrink-0"
-        >
-          <Bell className="w-5 h-5" aria-hidden="true" />
-          {showUnreadDot && (
-            <span
-              className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#D61F26] ring-2 ring-[#121212]"
+        {/* Sağ Taraf: Kompakt Öneri + Bildirim Zili */}
+        <div className="flex items-center gap-1 shrink-0">
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={onOpenFeedback}
+            aria-label="Öneri veya hata bildir"
+            title="Öneri / Hata Bildir"
+            className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0D2B6B]/75 hover:bg-[#0D2B6B] border border-sky-400/35 px-2.5 min-w-[38px] min-h-[38px] text-[12px] font-bold text-sky-100 transition-colors shrink-0"
+          >
+            <MessageSquarePlus
+              className="w-4 h-4 text-sky-300 shrink-0"
               aria-hidden="true"
             />
-          )}
-        </motion.button>
+            <span className="hidden min-[375px]:inline">Öneri</span>
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.94 }}
+            onClick={handleOpenNotifications}
+            aria-label="Bildirimler ve yaklaşan Kasımpaşa maçları"
+            className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/10 text-white transition-colors shrink-0"
+          >
+            <Bell className="w-5 h-5" aria-hidden="true" />
+            {showUnreadDot && (
+              <span
+                className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#D61F26] ring-2 ring-[#121212]"
+                aria-hidden="true"
+              />
+            )}
+          </motion.button>
+        </div>
       </motion.header>
 
       <dialog
